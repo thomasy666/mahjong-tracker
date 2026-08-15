@@ -34,7 +34,7 @@ function App() {
 
   useEffect(() => {
     document.title = t('title')
-  }, [i18n.language])
+  }, [t, i18n.language])
 
   const openDrawer = (drawer: DrawerType) => {
     setActiveDrawer(activeDrawer === drawer ? null : drawer)
@@ -47,7 +47,8 @@ function App() {
         <div className="flex items-center justify-between mb-2">
           <h1 className="text-2xl font-bold">{t('title')}</h1>
           <div className="flex items-center gap-2">
-            <button onClick={toggleLang} className="px-3 py-1 bg-white rounded-xl shadow-sm hover:bg-gray-50 text-sm" aria-label="Toggle language">
+            {/* Language shortcut is desktop-only; on mobile it lives in Settings. */}
+            <button onClick={toggleLang} className="hidden md:inline-block px-3 py-1 bg-white rounded-xl shadow-sm hover:bg-gray-50 text-sm" aria-label="Toggle language">
               {i18n.language === 'en' ? '中文' : 'EN'}
             </button>
             <IconButton icon="📊" label={t('statistics')} isActive={activeDrawer === 'stats'} onClick={() => openDrawer('stats')} />
@@ -84,16 +85,16 @@ function App() {
       </div>
 
       {/* Drawers */}
-      <Drawer isOpen={activeDrawer === 'stats'} onClose={() => setActiveDrawer(null)} title={t('statistics')}>
+      <Drawer isOpen={activeDrawer === 'stats'} onClose={() => setActiveDrawer(null)} title={t('statistics')} closeLabel={t('close')}>
         <Statistics />
       </Drawer>
-      <Drawer isOpen={activeDrawer === 'history'} onClose={() => setActiveDrawer(null)} title={t('history')}>
+      <Drawer isOpen={activeDrawer === 'history'} onClose={() => setActiveDrawer(null)} title={t('history')} closeLabel={t('close')}>
         <RoundHistory />
       </Drawer>
-      <Drawer isOpen={activeDrawer === 'players'} onClose={() => setActiveDrawer(null)} title={t('players')}>
+      <Drawer isOpen={activeDrawer === 'players'} onClose={() => setActiveDrawer(null)} title={t('players')} closeLabel={t('close')}>
         <PlayerManager />
       </Drawer>
-      <Drawer isOpen={activeDrawer === 'settings'} onClose={() => setActiveDrawer(null)} title={t('settings')}>
+      <Drawer isOpen={activeDrawer === 'settings'} onClose={() => setActiveDrawer(null)} title={t('settings')} closeLabel={t('close')}>
         <div className="space-y-4">
           <SessionManager />
           <SettingsContent onClose={() => setActiveDrawer(null)} />
