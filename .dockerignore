@@ -1,0 +1,12 @@
+.git
+.agents
+.codex
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+**/node_modules
+**/dist
+backend/venv
+backend/mahjong.db
+mahjong.db
+.env

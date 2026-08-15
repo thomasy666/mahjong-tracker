@@ -19,6 +19,7 @@ env/
 Thumbs.db
 
 # Project specific
+node_modules/
 mahjong_data.json
 static/avatars/*
 !static/avatars/.gitkeep

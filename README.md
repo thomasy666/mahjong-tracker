@@ -22,6 +22,15 @@ A score tracking app for Mahjong games, built with React + FastAPI.
 
 ## Setup
 
+### Docker
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8001
+
+The Docker setup runs the FastAPI API and built React app in one container. SQLite data and uploaded avatars are stored in the `mahjong-data` Docker volume.
+
 ### Backend
 ```bash
 cd backend

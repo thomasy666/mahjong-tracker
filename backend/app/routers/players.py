@@ -6,7 +6,10 @@ from ..database import get_db
 import os
 import uuid
 
-AVATARS_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "static", "avatars")
+AVATARS_DIR = os.getenv(
+    "MAHJONG_AVATARS_DIR",
+    os.path.join(os.path.dirname(__file__), "..", "..", "..", "static", "avatars"),
+)
 os.makedirs(AVATARS_DIR, exist_ok=True)
 
 router = APIRouter(prefix="/api/players", tags=["players"])
