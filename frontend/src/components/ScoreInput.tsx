@@ -1,50 +1,96 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { playersApi, roundsApi } from '../api/client'
+import { playersApi, roundsApi, sessionsApi } from '../api/client'
 import { AdminModal } from './AdminModal'
-
-const RECORDER_KEY = 'mahjong_recorder'
+import {
+  readRecorderMap,
+  writeRecorderMap,
+  setRecorderFor,
+  clearRecorderFor,
+  recorderContextKey,
+  type RecorderMap,
+} from '../lib/recorderStorage'
 
 export function ScoreInput() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+
+  // The active session determines which recorder (and which players) apply.
+  const { data: activeSession, isPending: sessionLoading } = useQuery({
+    queryKey: ['activeSession'],
+    queryFn: sessionsApi.active,
+  })
+
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
+
   const [scores, setScores] = useState<Record<number, number>>({})
-  const [recorderId, setRecorderId] = useState<number | null>(null)
+  // Full versioned recorder map (session context -> player id), parsed once.
+  const [recorderMap, setRecorderMap] = useState<RecorderMap>(() => readRecorderMap())
   const [showAdminModal, setShowAdminModal] = useState(false)
 
+  // Which session context we are currently recording in.
+  const contextKey = recorderContextKey(activeSession?.id ?? null)
+
+  // The stored recorder for this context, only trusted once the session is known.
+  const storedRecorderId = sessionLoading ? undefined : recorderMap[contextKey]
+
+  // A recorder is only valid if it actually exists in the current session's players.
+  const recorderPlayer = players?.find((p) => p.id === storedRecorderId) ?? null
+
+  // Score entry is allowed only when we know the session and have a valid recorder.
+  const canRecord = !sessionLoading && recorderPlayer !== null
+
+  // Recorder selection is available once the session and player list are known.
+  const canManageRecorder = !sessionLoading && !!players
+
+  // Hygiene: if a stored recorder no longer exists in this session, drop it from
+  // localStorage (external-system sync). This must NOT call setRecorderMap — the
+  // UI already derives as unlocked, and the next lock/unlock handler updates state.
   useEffect(() => {
-    const saved = localStorage.getItem(RECORDER_KEY)
-    if (saved) setRecorderId(Number(saved))
-  }, [])
+    if (sessionLoading || !players) return
+    const storedId = recorderMap[contextKey]
+    if (storedId == null) return
+    if (players.some((p) => p.id === storedId)) return // still valid
+    const current = readRecorderMap()
+    if (current[contextKey] == null) return // already cleaned up
+    writeRecorderMap(clearRecorderFor(current, contextKey))
+  }, [sessionLoading, players, recorderMap, contextKey])
 
   const lockRecorder = (id: number) => {
-    setRecorderId(id)
-    localStorage.setItem(RECORDER_KEY, String(id))
+    if (!canManageRecorder) return
+    const nextMap = setRecorderFor(recorderMap, contextKey, id)
+    setRecorderMap(nextMap)
+    writeRecorderMap(nextMap)
   }
 
   const unlockRecorder = () => {
-    setRecorderId(null)
-    localStorage.removeItem(RECORDER_KEY)
+    if (!canManageRecorder) return
+    const nextMap = clearRecorderFor(recorderMap, contextKey)
+    setRecorderMap(nextMap)
+    writeRecorderMap(nextMap)
     setShowAdminModal(false)
   }
 
   const mutation = useMutation({
-    mutationFn: (data: { player_id: number; delta: number }[]) => roundsApi.create(data),
+    mutationFn: (data: { player_id: number; delta: number }[]) =>
+      roundsApi.create(data, recorderPlayer?.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['standings'] })
       queryClient.invalidateQueries({ queryKey: ['rounds'] })
       queryClient.invalidateQueries({ queryKey: ['statistics'] })
+      // Round counts change, so refresh session lists too.
+      queryClient.invalidateQueries({ queryKey: ['sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['activeSession'] })
       setScores({})
     },
   })
 
   const total = Object.values(scores).reduce((a, b) => a + (b || 0), 0)
-  const recorderPlayer = players?.find(p => p.id === recorderId)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canRecord) return
     if (total !== 0) return alert('Scores must sum to zero!')
     const data = Object.entries(scores)
       .filter(([, v]) => v !== 0)
@@ -54,10 +100,10 @@ export function ScoreInput() {
   }
 
   const autoBalance = () => {
-    if (!players) return
+    if (!canRecord || !players) return
     const nonZero = Object.entries(scores).filter(([, v]) => v !== 0)
     if (nonZero.length === 0) return
-    const remaining = players.find(p => !(p.id in scores) || scores[p.id] === 0)
+    const remaining = players.find((p) => !(p.id in scores) || scores[p.id] === 0)
     if (remaining) {
       setScores({ ...scores, [remaining.id]: -total })
     }
@@ -69,7 +115,7 @@ export function ScoreInput() {
 
       {/* Recorder Lock Section */}
       <div className="mb-4 p-3 bg-gray-50 rounded-lg">
-        {recorderId && recorderPlayer ? (
+        {recorderPlayer ? (
           <div className="flex items-center justify-between">
             <span className="text-sm">
               🔒 {t('recordingAs')}: <strong>{recorderPlayer.name}</strong>
@@ -86,12 +132,13 @@ export function ScoreInput() {
           <div>
             <label className="text-sm text-gray-600 block mb-2">{t('selectRecorder')}</label>
             <div className="flex flex-wrap gap-2">
-              {players?.map(p => (
+              {players?.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => lockRecorder(p.id)}
-                  className="px-3 py-1 bg-white border border-[#E5E5EA] rounded-lg hover:bg-gray-50 text-sm"
+                  disabled={!canManageRecorder}
+                  className="px-3 py-1 bg-white border border-[#E5E5EA] rounded-lg hover:bg-gray-50 text-sm disabled:opacity-50"
                 >
                   {p.name}
                 </button>
@@ -108,10 +155,10 @@ export function ScoreInput() {
             <input
               type="number"
               value={scores[p.id] || ''}
-              onChange={e => setScores({ ...scores, [p.id]: Number(e.target.value) || 0 })}
+              onChange={(e) => setScores({ ...scores, [p.id]: Number(e.target.value) || 0 })}
               className="flex-1 border rounded px-3 py-2"
               placeholder="0"
-              disabled={!recorderId}
+              disabled={!canRecord}
             />
           </div>
         ))}
@@ -121,12 +168,12 @@ export function ScoreInput() {
           {t('sum')}: {total}
         </span>
         <div className="flex gap-2">
-          <button type="button" onClick={autoBalance} disabled={!recorderId} className="px-4 py-2 bg-white border border-[#E5E5EA] rounded-lg hover:bg-gray-50 disabled:opacity-50">
+          <button type="button" onClick={autoBalance} disabled={!canRecord} className="px-4 py-2 bg-white border border-[#E5E5EA] rounded-lg hover:bg-gray-50 disabled:opacity-50">
             {t('balance')}
           </button>
           <button
             type="submit"
-            disabled={total !== 0 || mutation.isPending || !recorderId}
+            disabled={total !== 0 || mutation.isPending || !canRecord}
             className="px-4 py-2 bg-[#1C1C1E] text-white rounded-lg hover:opacity-90 disabled:opacity-50"
           >
             {t('submit')}
