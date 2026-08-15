@@ -6,6 +6,7 @@ const resources = {
     translation: {
       title: 'Mahjong Tracker',
       standings: 'Standings',
+      history: 'History',
       recordRound: 'Record Round',
       roundHistory: 'Round History',
       undoLast: 'Undo Last',
@@ -66,6 +67,7 @@ const resources = {
     translation: {
       title: '麻将记分器',
       standings: '排名',
+      history: '历史',
       recordRound: '记录回合',
       roundHistory: '历史记录',
       undoLast: '撤销上一局',

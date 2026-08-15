@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import './i18n'
+import { sessionsApi } from './api/client'
 import { Standings } from './components/Standings'
 import { ScoreInput } from './components/ScoreInput'
 import { DiceRoller } from './components/DiceRoller'
@@ -17,6 +19,12 @@ type DrawerType = 'stats' | 'history' | 'players' | 'settings' | null
 function App() {
   const { t, i18n } = useTranslation()
   const [activeDrawer, setActiveDrawer] = useState<DrawerType>(null)
+
+  // Active session badge (also consumed by ScoreInput via the same query key).
+  const { data: activeSession, isPending: sessionLoading } = useQuery({
+    queryKey: ['activeSession'],
+    queryFn: sessionsApi.active,
+  })
 
   const toggleLang = () => {
     const newLang = i18n.language === 'en' ? 'zh' : 'en'
@@ -36,7 +44,7 @@ function App() {
     <div className="min-h-screen bg-[#F2F2F7] p-4">
       <div className="max-w-xl md:max-w-5xl lg:max-w-6xl mx-auto">
         {/* Header */}
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-2">
           <h1 className="text-2xl font-bold">{t('title')}</h1>
           <div className="flex items-center gap-2">
             <button onClick={toggleLang} className="px-3 py-1 bg-white rounded-xl shadow-sm hover:bg-gray-50 text-sm" aria-label="Toggle language">
@@ -47,6 +55,22 @@ function App() {
             <IconButton icon="👥" label={t('players')} isActive={activeDrawer === 'players'} onClick={() => openDrawer('players')} />
             <IconButton icon="⚙️" label={t('settings')} isActive={activeDrawer === 'settings'} onClick={() => openDrawer('settings')} />
           </div>
+        </div>
+
+        {/* Active session badge */}
+        <div className="mb-4">
+          {sessionLoading ? (
+            <span className="inline-block px-3 py-1 bg-white rounded-full text-xs text-gray-400">…</span>
+          ) : activeSession ? (
+            <span className="inline-flex items-center gap-1 px-3 py-1 bg-white rounded-full text-xs shadow-sm">
+              <span className="text-gray-500">{t('currentSession')}:</span>
+              <strong>{activeSession.name}</strong>
+            </span>
+          ) : (
+            <span className="inline-block px-3 py-1 bg-white rounded-full text-xs text-gray-500 shadow-sm">
+              {t('noSession')}
+            </span>
+          )}
         </div>
 
         {/* Main View */}
