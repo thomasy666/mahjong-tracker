@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Standings Layout Comparison</title>
+  <style>
+    :root {
+      color: #1c1c1e;
+      background: #e5e5ea;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 40px 20px;
+    }
+
+    .intro {
+      max-width: 860px;
+      margin: 0 auto 28px;
+      text-align: center;
+    }
+
+    .intro h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+    }
+
+    .intro p {
+      margin: 0;
+      color: #636366;
+      line-height: 1.5;
+    }
+
+    .comparison {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 36px;
+      flex-wrap: wrap;
+    }
+
+    .example {
+      width: 375px;
+    }
+
+    .example-title {
+      margin: 0 0 10px;
+      font-size: 17px;
+      text-align: center;
+    }
+
+    .example-subtitle {
+      min-height: 38px;
+      margin: 0 8px 12px;
+      color: #636366;
+      font-size: 13px;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    .phone {
+      width: 375px;
+      min-height: 620px;
+      padding: 18px 16px;
+      overflow: hidden;
+      border: 8px solid #1c1c1e;
+      border-radius: 36px;
+      background: #f2f2f7;
+      box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
+    }
+
+    .notch {
+      width: 110px;
+      height: 24px;
+      margin: -10px auto 22px;
+      border-radius: 0 0 16px 16px;
+      background: #1c1c1e;
+    }
+
+    .app-title {
+      margin: 0 0 16px;
+      font-size: 23px;
+      line-height: 1.2;
+    }
+
+    .card {
+      padding: 16px;
+      border-radius: 10px;
+      background: white;
+      box-shadow: 0 2px 7px rgb(0 0 0 / 10%);
+    }
+
+    .card h2 {
+      margin: 0 0 16px;
+      font-size: 20px;
+    }
+
+    .vertical-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .vertical-player {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      padding: 12px;
+      border-radius: 9px;
+    }
+
+    .rank {
+      width: 22px;
+      flex: 0 0 22px;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .avatar {
+      display: grid;
+      width: 40px;
+      height: 40px;
+      flex: 0 0 40px;
+      place-items: center;
+      border-radius: 50%;
+      color: white;
+      font-weight: 700;
+    }
+
+    .name {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .score {
+      font-size: 20px;
+      font-weight: 750;
+    }
+
+    .positive { color: #34c759; }
+    .negative { color: #ff3b30; }
+
+    .compact-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .compact-player {
+      position: relative;
+      display: grid;
+      justify-items: center;
+      min-width: 0;
+      padding: 12px 8px 11px;
+      border-radius: 9px;
+      text-align: center;
+    }
+
+    .compact-player .rank {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      width: auto;
+      font-size: 14px;
+    }
+
+    .compact-player .avatar {
+      width: 38px;
+      height: 38px;
+      margin-bottom: 7px;
+    }
+
+    .compact-player .name {
+      width: 100%;
+      margin-bottom: 3px;
+      font-size: 14px;
+    }
+
+    .compact-player .score {
+      font-size: 21px;
+    }
+
+    .alice { background: #007aff1f; }
+    .alice .avatar { background: #007aff; }
+    .bob { background: #ff95001f; }
+    .bob .avatar { background: #ff9500; }
+    .carol { background: #af52de1f; }
+    .carol .avatar { background: #af52de; }
+    .dan { background: #5ac8fa1f; }
+    .dan .avatar { background: #32ade6; }
+
+    .tradeoffs {
+      margin: 18px 4px 0;
+      padding: 13px 15px;
+      border-radius: 10px;
+      background: rgb(255 255 255 / 65%);
+      color: #48484a;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .tradeoffs strong { color: #1c1c1e; }
+
+    @media (max-width: 420px) {
+      body { padding: 20px 0; }
+      .phone, .example { width: min(375px, 100vw); }
+      .phone { border-right-width: 0; border-left-width: 0; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="intro">
+    <h1>Mobile standings comparison</h1>
+    <p>Static mockups at 375 px. The application currently uses the layout on the left.</p>
+  </header>
+
+  <main class="comparison">
+    <section class="example" aria-labelledby="current-title">
+      <h2 id="current-title" class="example-title">Current: vertical list</h2>
+      <p class="example-subtitle">More room per player; names and scores are easier to scan.</p>
+      <div class="phone">
+        <div class="notch"></div>
+        <h3 class="app-title">Mahjong Tracker</h3>
+        <div class="card">
+          <h2>Standings</h2>
+          <div class="vertical-list">
+            <div class="vertical-player alice">
+              <span class="rank">1</span><span class="avatar">A</span><span class="name">Alice</span><span class="score positive">+45</span>
+            </div>
+            <div class="vertical-player carol">
+              <span class="rank">2</span><span class="avatar">C</span><span class="name">Carol</span><span class="score positive">+8</span>
+            </div>
+            <div class="vertical-player bob">
+              <span class="rank">3</span><span class="avatar">B</span><span class="name">Bob</span><span class="score negative">-12</span>
+            </div>
+            <div class="vertical-player dan">
+              <span class="rank">4</span><span class="avatar">D</span><span class="name">Dan</span><span class="score negative">-41</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="tradeoffs"><strong>Tradeoff:</strong> clearest presentation, but consumes more vertical space.</div>
+    </section>
+
+    <section class="example" aria-labelledby="grid-title">
+      <h2 id="grid-title" class="example-title">Alternative: compact 2×2</h2>
+      <p class="example-subtitle">Uses less height, but each player gets a narrower, denser card.</p>
+      <div class="phone">
+        <div class="notch"></div>
+        <h3 class="app-title">Mahjong Tracker</h3>
+        <div class="card">
+          <h2>Standings</h2>
+          <div class="compact-grid">
+            <div class="compact-player alice">
+              <span class="rank">1</span><span class="avatar">A</span><span class="name">Alice</span><span class="score positive">+45</span>
+            </div>
+            <div class="compact-player carol">
+              <span class="rank">2</span><span class="avatar">C</span><span class="name">Carol</span><span class="score positive">+8</span>
+            </div>
+            <div class="compact-player bob">
+              <span class="rank">3</span><span class="avatar">B</span><span class="name">Bob</span><span class="score negative">-12</span>
+            </div>
+            <div class="compact-player dan">
+              <span class="rank">4</span><span class="avatar">D</span><span class="name">Dan</span><span class="score negative">-41</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="tradeoffs"><strong>Tradeoff:</strong> saves substantial height, but long names and larger scores have less room.</div>
+    </section>
+  </main>
+</body>
+</html>
