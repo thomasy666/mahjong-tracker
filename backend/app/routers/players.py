@@ -18,6 +18,15 @@ def get_active_session_id(db: Session) -> int | None:
     session = db.query(models.Session).filter(models.Session.is_active == True).first()
     return session.id if session else None
 
+def get_context_player_ids(db: Session, session_id: int | None) -> dict[int, models.Player]:
+    """All players in the active session (or the legacy no-session context)."""
+    query = db.query(models.Player)
+    if session_id is not None:
+        query = query.filter(models.Player.session_id == session_id)
+    else:
+        query = query.filter(models.Player.session_id == None)  # noqa: E711
+    return {p.id: p for p in query.all()}
+
 @router.get("", response_model=list[schemas.Player])
 def list_players(db: Session = Depends(get_db)):
     session_id = get_active_session_id(db)
@@ -25,13 +34,19 @@ def list_players(db: Session = Depends(get_db)):
     if session_id:
         query = query.filter(models.Player.session_id == session_id)
     else:
-        query = query.filter(models.Player.session_id == None)
+        query = query.filter(models.Player.session_id == None)  # noqa: E711
     players = query.all()
     result = []
     for p in players:
-        score = db.query(func.coalesce(func.sum(models.RoundScore.delta), 0)).filter(
-            models.RoundScore.player_id == p.id
-        ).scalar()
+        # Join through Round so scores from other sessions are excluded.
+        score_query = db.query(func.coalesce(func.sum(models.RoundScore.delta), 0)).join(
+            models.Round, models.RoundScore.round_id == models.Round.id
+        ).filter(models.RoundScore.player_id == p.id)
+        if session_id is not None:
+            score_query = score_query.filter(models.Round.session_id == session_id)
+        else:
+            score_query = score_query.filter(models.Round.session_id == None)  # noqa: E711
+        score = score_query.scalar()
         result.append(schemas.Player(
             id=p.id, name=p.name, color=p.color,
             avatar_path=p.avatar_path, created_at=p.created_at, score=score
@@ -67,9 +82,15 @@ def update_player(player_id: int, update: schemas.PlayerUpdate, db: Session = De
         player.avatar_path = update.avatar_path
     db.commit()
     db.refresh(player)
-    score = db.query(func.coalesce(func.sum(models.RoundScore.delta), 0)).filter(
-        models.RoundScore.player_id == player.id
-    ).scalar()
+    session_id = get_active_session_id(db)
+    score_query = db.query(func.coalesce(func.sum(models.RoundScore.delta), 0)).join(
+        models.Round, models.RoundScore.round_id == models.Round.id
+    ).filter(models.RoundScore.player_id == player.id)
+    if session_id is not None:
+        score_query = score_query.filter(models.Round.session_id == session_id)
+    else:
+        score_query = score_query.filter(models.Round.session_id == None)  # noqa: E711
+    score = score_query.scalar()
     return schemas.Player(id=player.id, name=player.name, color=player.color,
                           avatar_path=player.avatar_path, created_at=player.created_at, score=score)
 
