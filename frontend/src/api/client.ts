@@ -46,8 +46,18 @@ export const roundsApi = {
 
 export const gameApi = {
   standings: () => api.get<Player[]>('/game/standings').then(r => r.data),
-  statistics: () => api.get('/game/statistics').then(r => r.data),
+  statistics: () => api.get<Statistic[]>('/game/statistics').then(r => r.data),
   reset: () => api.post('/game/reset'),
+}
+
+export interface Statistic {
+  name: string
+  color: string
+  rounds: number
+  win_rate: number
+  avg: number
+  best: number
+  worst: number
 }
 
 export const adminApi = {

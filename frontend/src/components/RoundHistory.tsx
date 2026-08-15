@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { roundsApi, playersApi } from '../api/client'
 import { AdminModal } from './AdminModal'
+import { InlineFeedback } from './InlineFeedback'
+import { getErrorMessage } from '../api/errors'
 
 export function RoundHistory() {
   const { t } = useTranslation()
@@ -10,6 +12,7 @@ export function RoundHistory() {
   const { data: rounds, isLoading } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
   const [showAdminModal, setShowAdminModal] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => roundsApi.delete(id),
@@ -17,7 +20,9 @@ export function RoundHistory() {
       queryClient.invalidateQueries({ queryKey: ['rounds'] })
       queryClient.invalidateQueries({ queryKey: ['standings'] })
       queryClient.invalidateQueries({ queryKey: ['statistics'] })
+      setError(null)
     },
+    onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
   })
 
   const handleUndo = () => {
@@ -27,7 +32,7 @@ export function RoundHistory() {
     }
   }
 
-  if (isLoading) return <div className="p-4">Loading...</div>
+  if (isLoading) return <div className="p-4 text-gray-400">{t('loading')}</div>
 
   // Get consistent player order
   const playerIds = players?.map(p => p.id) || []
@@ -44,6 +49,8 @@ export function RoundHistory() {
           </button>
         ) : null}
       </div>
+
+      <InlineFeedback message={error} tone="error" />
 
       <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
         <table className="w-full text-sm">

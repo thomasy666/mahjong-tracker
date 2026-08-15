@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { playersApi } from '../api/client'
 import { AdminModal } from './AdminModal'
+import { InlineFeedback } from './InlineFeedback'
+import { getErrorMessage } from '../api/errors'
 
 export function PlayerManager() {
   const { t } = useTranslation()
@@ -14,6 +16,7 @@ export function PlayerManager() {
   const [editName, setEditName] = useState('')
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
   const [showAdminModal, setShowAdminModal] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({})
 
   const invalidate = () => {
@@ -24,22 +27,26 @@ export function PlayerManager() {
 
   const addMutation = useMutation({
     mutationFn: () => playersApi.create(newName, newColor),
-    onSuccess: () => { invalidate(); setNewName('') },
+    onSuccess: () => { invalidate(); setNewName(''); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => playersApi.delete(id),
-    onSuccess: invalidate,
+    onSuccess: () => { invalidate(); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
   })
 
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: number; name: string }) => playersApi.update(id, { name }),
-    onSuccess: () => { invalidate(); setEditingId(null) },
+    onSuccess: () => { invalidate(); setEditingId(null); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const avatarMutation = useMutation({
     mutationFn: ({ id, file }: { id: number; file: File }) => playersApi.uploadAvatar(id, file),
-    onSuccess: invalidate,
+    onSuccess: () => { invalidate(); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('uploadError'))),
   })
 
   const handleDelete = async (id: number) => {
@@ -145,7 +152,7 @@ export function PlayerManager() {
         <input
           type="text"
           value={newName}
-          onChange={e => setNewName(e.target.value)}
+          onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
           placeholder={t('newPlayer')}
           className="flex-1 border rounded px-3 py-2"
         />
@@ -163,6 +170,12 @@ export function PlayerManager() {
           {t('add')}
         </button>
       </div>
+
+      <InlineFeedback message={error} tone="error" />
+
+      {players?.length === 0 && (
+        <p className="mt-2 text-sm text-gray-400">{t('noPlayers')}</p>
+      )}
 
       {showAdminModal && (
         <AdminModal onVerified={confirmDelete} onClose={() => { setShowAdminModal(false); setPendingDeleteId(null) }} />

@@ -4,13 +4,14 @@ import { gameApi } from '../api/client'
 
 export function Standings() {
   const { t } = useTranslation()
-  const { data: players, isLoading } = useQuery({
+  const { data: players, isLoading, isError } = useQuery({
     queryKey: ['standings'],
     queryFn: gameApi.standings,
     refetchInterval: 5000,
   })
 
-  if (isLoading) return <div className="p-4">Loading...</div>
+  if (isLoading) return <div className="p-4 text-gray-400">{t('loading')}</div>
+  if (isError) return <div className="p-4 text-red-600">{t('loadError')}</div>
 
   return (
     <div className="bg-white rounded-lg shadow p-4">

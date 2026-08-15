@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { playersApi, roundsApi, sessionsApi } from '../api/client'
 import { AdminModal } from './AdminModal'
+import { InlineFeedback } from './InlineFeedback'
+import { getErrorMessage } from '../api/errors'
 import {
   readRecorderMap,
   writeRecorderMap,
@@ -28,6 +30,7 @@ export function ScoreInput() {
   // Full versioned recorder map (session context -> player id), parsed once.
   const [recorderMap, setRecorderMap] = useState<RecorderMap>(() => readRecorderMap())
   const [showAdminModal, setShowAdminModal] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   // Which session context we are currently recording in.
   const contextKey = recorderContextKey(activeSession?.id ?? null)
@@ -83,6 +86,11 @@ export function ScoreInput() {
       queryClient.invalidateQueries({ queryKey: ['sessions'] })
       queryClient.invalidateQueries({ queryKey: ['activeSession'] })
       setScores({})
+      setError(null)
+    },
+    onError: (err) => {
+      // Preserve the entered scores so the user can retry.
+      setError(getErrorMessage(err, t('saveError')))
     },
   })
 
@@ -91,11 +99,15 @@ export function ScoreInput() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!canRecord) return
-    if (total !== 0) return alert('Scores must sum to zero!')
+    if (total !== 0) {
+      setError(t('sumMustBeZero'))
+      return
+    }
     const data = Object.entries(scores)
       .filter(([, v]) => v !== 0)
       .map(([id, delta]) => ({ player_id: Number(id), delta }))
     if (data.length === 0) return
+    setError(null)
     mutation.mutate(data)
   }
 
@@ -155,7 +167,10 @@ export function ScoreInput() {
             <input
               type="number"
               value={scores[p.id] || ''}
-              onChange={(e) => setScores({ ...scores, [p.id]: Number(e.target.value) || 0 })}
+              onChange={(e) => {
+                setScores({ ...scores, [p.id]: Number(e.target.value) || 0 })
+                if (error) setError(null)
+              }}
               className="flex-1 border rounded px-3 py-2"
               placeholder="0"
               disabled={!canRecord}
@@ -180,6 +195,8 @@ export function ScoreInput() {
           </button>
         </div>
       </div>
+
+      <InlineFeedback message={error} tone="error" />
 
       {showAdminModal && (
         <AdminModal onVerified={unlockRecorder} onClose={() => setShowAdminModal(false)} />

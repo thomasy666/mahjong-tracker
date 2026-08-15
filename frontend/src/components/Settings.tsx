@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { gameApi, adminApi } from '../api/client'
 import { AdminModal } from './AdminModal'
+import { InlineFeedback } from './InlineFeedback'
+import { getErrorMessage } from '../api/errors'
 
 export function SettingsContent({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
@@ -13,6 +15,7 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
   const [newCode, setNewCode] = useState('')
   const [codeError, setCodeError] = useState('')
   const [codeSuccess, setCodeSuccess] = useState(false)
+  const [resetError, setResetError] = useState<string | null>(null)
 
   const resetMutation = useMutation({
     mutationFn: () => gameApi.reset(),
@@ -21,8 +24,10 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
       queryClient.invalidateQueries({ queryKey: ['rounds'] })
       queryClient.invalidateQueries({ queryKey: ['statistics'] })
       setShowResetModal(false)
+      setResetError(null)
       onClose()
     },
+    onError: (err) => setResetError(getErrorMessage(err, t('saveError'))),
   })
 
   const changeCodeMutation = useMutation({
@@ -39,7 +44,7 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
     <>
       <div className="space-y-2">
         <button
-          onClick={() => setShowResetModal(true)}
+          onClick={() => { setShowResetModal(true); setResetError(null) }}
           className="w-full px-3 py-2 text-left text-sm bg-red-50 text-red-700 rounded hover:bg-red-100"
         >
           🔄 {t('resetGame')}
@@ -51,6 +56,8 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
           🔑 {t('changeAdminCode')}
         </button>
       </div>
+
+      <InlineFeedback message={resetError} tone="error" />
 
       {showResetModal && (
         <AdminModal onVerified={() => resetMutation.mutate()} onClose={() => setShowResetModal(false)} />

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { sessionsApi } from '../api/client'
+import { InlineFeedback } from './InlineFeedback'
+import { getErrorMessage } from '../api/errors'
 
 interface Session {
   id: number
@@ -20,6 +22,7 @@ export function SessionManager() {
   const [showAll, setShowAll] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
   const { data: sessions = [] } = useQuery({ queryKey: ['sessions'], queryFn: sessionsApi.list })
 
@@ -34,22 +37,26 @@ export function SessionManager() {
 
   const createMutation = useMutation({
     mutationFn: sessionsApi.create,
-    onSuccess: () => { invalidateAll(); setNewName('') }
+    onSuccess: () => { invalidateAll(); setNewName(''); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const loadMutation = useMutation({
     mutationFn: sessionsApi.load,
-    onSuccess: invalidateAll
+    onSuccess: () => { invalidateAll(); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('loadError'))),
   })
 
   const deleteMutation = useMutation({
     mutationFn: sessionsApi.delete,
-    onSuccess: invalidateAll
+    onSuccess: () => { invalidateAll(); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
   })
 
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: number; name: string }) => sessionsApi.rename(id, name),
-    onSuccess: () => { invalidateAll(); setEditingId(null) }
+    onSuccess: () => { invalidateAll(); setEditingId(null); setError(null) },
+    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const handleCreate = () => {
@@ -63,7 +70,7 @@ export function SessionManager() {
         <input
           type="text"
           value={newName}
-          onChange={e => setNewName(e.target.value)}
+          onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
           onKeyDown={e => e.key === 'Enter' && handleCreate()}
           placeholder={t('newSessionName')}
           className="flex-1 border rounded px-3 py-2"
@@ -165,6 +172,8 @@ export function SessionManager() {
           </>
         )}
       </div>
+
+      <InlineFeedback message={error} tone="error" />
     </div>
   )
 }

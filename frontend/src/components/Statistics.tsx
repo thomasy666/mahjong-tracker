@@ -1,16 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { gameApi } from '../api/client'
+import { gameApi, type Statistic } from '../api/client'
+import { formatSigned } from '../lib/format'
 
 export function Statistics() {
   const { t } = useTranslation()
-  const { data: stats, isLoading } = useQuery({
+  const { data: stats, isLoading, isError } = useQuery({
     queryKey: ['statistics'],
     queryFn: gameApi.statistics,
   })
 
-  if (isLoading) return <div className="p-4">Loading...</div>
-  if (!stats?.length) return null
+  if (isLoading) return <div className="p-4 text-gray-400">{t('loading')}</div>
+  if (isError) return <div className="p-4 text-red-600">{t('loadError')}</div>
+  if (!stats?.length) return <p className="p-4 text-gray-400">{t('noStatistics')}</p>
 
   return (
     <div className="overflow-x-auto">
@@ -26,16 +28,16 @@ export function Statistics() {
             </tr>
           </thead>
           <tbody>
-            {stats.map((s: any) => (
+            {stats.map((s: Statistic) => (
               <tr key={s.name} className="border-b hover:bg-gray-50">
                 <td className="p-2 font-medium">{s.name}</td>
                 <td className="p-2">{s.rounds}</td>
                 <td className="p-2">{s.win_rate}%</td>
                 <td className="p-2" style={{ color: s.avg >= 0 ? '#22c55e' : '#ef4444' }}>
-                  {s.avg > 0 ? '+' : ''}{s.avg}
+                  {formatSigned(s.avg)}
                 </td>
-                <td className="p-2 text-green-600">+{s.best}</td>
-                <td className="p-2 text-red-600">{s.worst}</td>
+                <td className="p-2 text-green-600">{formatSigned(s.best)}</td>
+                <td className="p-2 text-red-600">{formatSigned(s.worst)}</td>
               </tr>
             ))}
           </tbody>
