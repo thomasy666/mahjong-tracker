@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from .avatars import AVATARS_DIR
 from .database import init_db
-from .routers import players, rounds, game, admin, sessions, rules
+from .routers import players, rounds, game, admin, sessions, rules, people
 import os
 
 init_db()
@@ -25,6 +25,7 @@ app.include_router(game.router)
 app.include_router(admin.router)
 app.include_router(sessions.router)
 app.include_router(rules.router)
+app.include_router(people.router)
 
 # Serve avatars
 os.makedirs(AVATARS_DIR, exist_ok=True)

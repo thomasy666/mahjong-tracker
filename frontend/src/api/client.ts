@@ -1,4 +1,5 @@
 import axios from 'axios'
+import type { RoundEvent } from '../lib/round'
 
 const api = axios.create({ baseURL: '/api' })
 
@@ -8,13 +9,15 @@ const adminHeaders = (code?: string) =>
 
 export interface Player {
   id: number
+  /** The same for every session this person plays in. */
+  person_id: number
   name: string
   color: string
   avatar_path: string | null
   score: number
 }
 
-export interface Standing extends Player {
+export interface Standing extends Omit<Player, 'person_id'> {
   /** Removed players stay in standings while they have rounds in this session. */
   removed: boolean
 }
@@ -33,6 +36,8 @@ export interface Round {
   recorder_ip: string | null
   created_at: string
   scores: RoundScore[]
+  /** The wins behind the scores; null for rounds typed by hand. */
+  events: RoundEvent[] | null
 }
 
 /** Returned only to the device that recorded the round. */
@@ -40,9 +45,29 @@ export interface RecordedRound extends Round {
   undo_token: string
 }
 
+/** Someone who has played before, in any session. */
+export interface Person {
+  id: number
+  name: string
+  color: string
+  avatar_path: string | null
+  /** Rounds played across all sessions. */
+  rounds: number
+  /** In the current session. */
+  playing: boolean
+}
+
+export const peopleApi = {
+  list: () => api.get<Person[]>('/people').then(r => r.data),
+  /** Only for people without rounds, e.g. a mistyped name. */
+  delete: (id: number) => api.delete(`/people/${id}`),
+}
+
 export const playersApi = {
   list: () => api.get<Player[]>('/players').then(r => r.data),
   create: (name: string, color: string) => api.post<Player>('/players', { name, color }).then(r => r.data),
+  /** Add someone who played before to the current session. */
+  join: (personId: number) => api.post<Player>('/players', { person_id: personId }).then(r => r.data),
   update: (id: number, data: { name?: string; color?: string }) =>
     api.patch<Player>(`/players/${id}`, data).then(r => r.data),
   /** Players with history are hidden (not erased) and need the admin code. */
@@ -57,8 +82,8 @@ export const playersApi = {
 
 export const roundsApi = {
   list: () => api.get<Round[]>('/rounds').then(r => r.data),
-  create: (scores: { player_id: number; delta: number }[], recorder_id?: number) =>
-    api.post<RecordedRound>('/rounds', { scores, recorder_id }).then(r => r.data),
+  create: (scores: { player_id: number; delta: number }[], recorder_id?: number, events?: RoundEvent[]) =>
+    api.post<RecordedRound>('/rounds', { scores, recorder_id, events }).then(r => r.data),
   update: (id: number, scores: { player_id: number; delta: number }[], adminCode: string) =>
     api.put<Round>(`/rounds/${id}`, { scores }, adminHeaders(adminCode)).then(r => r.data),
   /** Take back a round this device just recorded; works briefly, without the admin code. */
@@ -131,8 +156,8 @@ export interface Session {
 export const sessionsApi = {
   list: () => api.get<Session[]>('/sessions').then(r => r.data),
   active: () => api.get<Session | null>('/sessions/active').then(r => r.data),
-  create: ({ name, copyPlayers }: { name: string; copyPlayers: boolean }) =>
-    api.post<Session>('/sessions', { name, copy_players: copyPlayers }).then(r => r.data),
+  create: ({ name, personIds }: { name: string; personIds: number[] }) =>
+    api.post<Session>('/sessions', { name, person_ids: personIds }).then(r => r.data),
   load: (id: number) => api.post<Session>(`/sessions/${id}/load`).then(r => r.data),
   rename: (id: number, name: string) => api.patch<Session>(`/sessions/${id}`, { name }).then(r => r.data),
   /** Sessions with rounds need the admin code. */

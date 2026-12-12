@@ -18,8 +18,8 @@ Base = declarative_base()
 # Columns added after the first release. `create_all` never alters existing
 # tables, so older databases get these added in place on startup.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
-    "players": {"removed_at": "DATETIME"},
-    "rounds": {"updated_at": "DATETIME"},
+    "players": {"removed_at": "DATETIME", "person_id": "INTEGER"},
+    "rounds": {"updated_at": "DATETIME", "events": "JSON"},
 }
 
 
@@ -44,6 +44,11 @@ def init_db() -> None:
             "AND session_id NOT IN (SELECT id FROM sessions) "
             "AND id NOT IN (SELECT player_id FROM round_scores)"
         ))
+
+    from .people import link_players  # imports this module
+
+    with SessionLocal() as db:
+        link_players(db)
 
 
 def get_db():

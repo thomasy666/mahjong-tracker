@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { playersApi, type Player } from '../api/client'
+import { peopleApi, playersApi, type Player } from '../api/client'
 import { AdminModal } from './AdminModal'
 import { ConfirmModal } from './ConfirmModal'
 import { InlineFeedback } from './InlineFeedback'
@@ -22,8 +22,12 @@ export function PlayerManager() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
+  const { data: people } = useQuery({ queryKey: ['people'], queryFn: peopleApi.list })
+  const [pickedColor, setPickedColor] = useState<string | null>(null)
+  // Suggest a color nobody has yet, so lines on the chart stay apart.
+  const newColor = pickedColor ?? PALETTE.find((c) => !people?.some((p) => p.color === c)) ?? PALETTE[0]
+  const others = people?.filter((p) => !p.playing) ?? []
   const [newName, setNewName] = useState('')
-  const [newColor, setNewColor] = useState(PALETTE[5])
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
   const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
@@ -40,10 +44,21 @@ export function PlayerManager() {
     onSuccess: () => {
       onSuccess()
       setNewName('')
-      // Suggest a different color for the next player.
-      setNewColor((c) => PALETTE[(PALETTE.indexOf(c) + 1) % PALETTE.length] ?? PALETTE[0])
+      setPickedColor(null)
     },
     onError: (err) => setError(getErrorMessage(err, t('saveError'))),
+  })
+
+  const joinMutation = useMutation({
+    mutationFn: playersApi.join,
+    onSuccess,
+    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
+  })
+
+  const forgetMutation = useMutation({
+    mutationFn: peopleApi.delete,
+    onSuccess,
+    onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
   })
 
   const deleteMutation = useMutation({
@@ -124,6 +139,7 @@ export function PlayerManager() {
     <div>
       {players?.length === 0 && <p className="mb-3 text-sm text-stone-400">{t('noPlayers')}</p>}
 
+      <h3 className="mb-2 text-sm font-medium text-stone-500">{t('playingNow')}</h3>
       <ul className="mb-6">
         {players?.map((p) => (
           <li key={p.id} className="flex items-center gap-3 h-12 rounded-lg px-2 -mx-2 hover:bg-stone-50 transition-colors">
@@ -194,6 +210,43 @@ export function PlayerManager() {
         ))}
       </ul>
 
+      {others.length > 0 && (
+        <>
+          <h3 className="mb-2 text-sm font-medium text-stone-500">{t('playedBefore')}</h3>
+          <ul className="mb-6">
+            {others.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 h-12 px-2 -mx-2">
+                <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" />
+                <span className="flex-1 min-w-0 truncate">
+                  {p.name} <span className="ml-1 text-xs text-stone-500">{t('roundCount', { count: p.rounds })}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => joinMutation.mutate(p.id)}
+                  disabled={joinMutation.isPending}
+                  aria-label={`${t('add')}: ${p.name}`}
+                  className={`${btn.secondary} !h-8 !px-3`}
+                >
+                  {t('add')}
+                </button>
+                {p.rounds === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => forgetMutation.mutate(p.id)}
+                    disabled={forgetMutation.isPending}
+                    aria-label={`${t('forgetPerson')}: ${p.name}`}
+                    className={`${btn.ghost} hover:text-danger`}
+                  >
+                    <X size={16} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h3 className="mb-2 text-sm font-medium text-stone-500">{t('someoneNew')}</h3>
       <form onSubmit={handleAdd} className="flex gap-2">
         <div className="relative flex-1">
           <label
@@ -202,7 +255,7 @@ export function PlayerManager() {
             title={t('color')}
           >
             <span className="sr-only">{t('color')}</span>
-            <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer" />
+            <input type="color" value={newColor} onChange={(e) => setPickedColor(e.target.value)} className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer" />
           </label>
           <input
             type="text"

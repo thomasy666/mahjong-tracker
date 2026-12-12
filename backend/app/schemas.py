@@ -9,8 +9,16 @@ AdminCode = Annotated[str, StringConstraints(min_length=4, max_length=64)]
 
 
 class PlayerCreate(BaseModel):
-    name: Name
+    """Either someone who played before, or a new name."""
+    person_id: int | None = None
+    name: Name | None = None
     color: Color = "#808080"
+
+    @model_validator(mode="after")
+    def _who(self):
+        if (self.person_id is None) == (self.name is None):
+            raise ValueError("Give either person_id or name")
+        return self
 
 
 class PlayerUpdate(BaseModel):
@@ -21,11 +29,23 @@ class PlayerUpdate(BaseModel):
 class Player(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    person_id: int
     name: str
     color: str
     avatar_path: str | None
     created_at: datetime
     score: int = 0
+
+
+class Person(BaseModel):
+    id: int
+    name: str
+    color: str
+    avatar_path: str | None
+    # Rounds played across all sessions.
+    rounds: int
+    # In the current session.
+    playing: bool
 
 
 class Standing(BaseModel):
@@ -54,9 +74,28 @@ class RoundScoreCreate(BaseModel):
     delta: int = Field(ge=-1_000_000, le=1_000_000)
 
 
+class EventHand(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    name: str = Field(default="", max_length=40)
+    count: int = Field(ge=1, le=100)
+
+
+class RoundEvent(BaseModel):
+    """A win, or an extra payment, during a round."""
+    kind: Literal["win", "payment"]
+    # Who won, or who was paid.
+    player: int
+    # "all" when everyone still playing paid (self-drawn), else who discarded or paid.
+    source: int | Literal["all"]
+    # Points per paying player.
+    points: int = Field(ge=1, le=1_000_000)
+    hands: list[EventHand] = Field(default_factory=list, max_length=40)
+
+
 class RoundCreate(BaseModel):
     scores: list[RoundScoreCreate]
     recorder_id: int | None = None
+    events: list[RoundEvent] | None = Field(default=None, max_length=100)
 
 
 class RoundUpdate(BaseModel):
@@ -76,6 +115,7 @@ class Round(BaseModel):
     recorder_ip: str | None
     created_at: datetime
     scores: list[RoundScore]
+    events: list[RoundEvent] | None = None
 
 
 class RoundCreated(Round):
@@ -94,8 +134,8 @@ class AdminCodeChange(BaseModel):
 
 class SessionCreate(BaseModel):
     name: Name
-    # Bring the current players (without their scores) into the new session.
-    copy_players: bool = False
+    # Who is playing, in seat order. More can join later.
+    person_ids: list[int] = Field(default_factory=list, max_length=20)
 
 
 class SessionUpdate(BaseModel):

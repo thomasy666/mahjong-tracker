@@ -7,6 +7,7 @@ import { invalidateGameData } from '../lib/queries'
 import { btn, inputClass } from '../lib/buttons'
 import { formatSigned, scoreColor } from '../lib/format'
 import { Modal } from './Modal'
+import { RoundEvents } from './RoundEvents'
 
 /** Correct or delete one past round. The admin code is part of the same form. */
 export function RoundEditor({ round, onClose }: { round: Round; onClose: () => void }) {
@@ -48,6 +49,12 @@ export function RoundEditor({ round, onClose }: { round: Round; onClose: () => v
   return (
     <Modal title={t('editRound', { number: round.number })} onClose={onClose} locked={pending}>
       <form onSubmit={submit}>
+        {round.events && (
+          <div className="mb-4 -mx-4">
+            <RoundEvents events={round.events} nameOf={(id) => people.find((p) => p.id === id)?.name ?? ''} />
+            <p className="px-4 pt-3 border-t border-stone-900/[0.08] text-xs text-stone-500">{t('editDropsWins')}</p>
+          </div>
+        )}
         <div className="space-y-2">
           {people.map((p) => (
             <div key={p.id} className="flex items-center gap-3">

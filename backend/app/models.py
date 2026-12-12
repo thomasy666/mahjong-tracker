@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime, Boolean
+from sqlalchemy import Column, Integer, JSON, String, Text, ForeignKey, DateTime, Boolean
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
@@ -12,10 +12,21 @@ class Session(Base):
     rounds = relationship("Round", back_populates="session")
     players = relationship("Player", back_populates="session")
 
+class Person(Base):
+    """Someone who plays, across all sessions. See people.py."""
+    __tablename__ = "people"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    color = Column(String(7), nullable=False, default="#808080")
+    avatar_path = Column(Text, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
 class Player(Base):
+    """One person's seat in one session."""
     __tablename__ = "players"
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("sessions.id"), nullable=True)
+    person_id = Column(Integer, ForeignKey("people.id"), nullable=True, index=True)
     name = Column(String(100), nullable=False)
     color = Column(String(7), default="#808080")
     avatar_path = Column(Text, nullable=True)
@@ -35,6 +46,8 @@ class Round(Base):
     created_at = Column(DateTime, server_default=func.now())
     # Set when a round is corrected, so other devices notice the change.
     updated_at = Column(DateTime, nullable=True)
+    # The wins behind the scores, for statistics. Null for hand-typed rounds.
+    events = Column(JSON(none_as_null=True), nullable=True)
     scores = relationship("RoundScore", back_populates="round", cascade="all, delete-orphan")
     recorder = relationship("Player")
     session = relationship("Session", back_populates="rounds")

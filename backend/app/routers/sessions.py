@@ -3,9 +3,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
 from .. import models, schemas
-from ..avatars import copy_avatar, delete_avatar
-from ..context import context_players, delete_context_rounds, delete_players, get_active_session_id
+from ..context import context_players, delete_context_rounds, delete_players
 from ..database import get_db
+from ..people import delete_unused_avatars, seat
 from ..security import check_admin_code, header_code
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -71,15 +71,15 @@ def get_active_session(db: DBSession = Depends(get_db)):
 
 @router.post("", response_model=schemas.Session)
 def create_session(data: schemas.SessionCreate, db: DBSession = Depends(get_db)):
-    previous = context_players(db, get_active_session_id(db)) if data.copy_players else []
+    person_ids = list(dict.fromkeys(data.person_ids))
+    people = {p.id: p for p in db.query(models.Person).filter(models.Person.id.in_(person_ids))}
+    if len(people) != len(person_ids):
+        raise HTTPException(400, "Person not found")
     session = models.Session(name=data.name, is_active=False)
     db.add(session)
     db.flush()
-    # Players belong to one session, so carrying them over means copying them.
-    db.add_all(
-        models.Player(session_id=session.id, name=p.name, color=p.color, avatar_path=copy_avatar(p.avatar_path))
-        for p in previous
-    )
+    for person_id in person_ids:
+        seat(db, people[person_id], session.id)
     _activate(db, session)
     db.commit()
     db.refresh(session)
@@ -119,6 +119,5 @@ def delete_session(
     avatars = delete_players(db, context_players(db, session.id, include_removed=True))
     db.delete(session)
     db.commit()
-    for filename in avatars:
-        delete_avatar(filename)
+    delete_unused_avatars(db, avatars)
     return {"ok": True}

@@ -6,10 +6,11 @@ import { handName } from '../lib/rules'
 interface RoundEventsProps {
   events: RoundEvent[]
   nameOf: (id: number) => string
-  onRemove: (index: number) => void
+  /** Leave out to only show them. */
+  onRemove?: (index: number) => void
 }
 
-/** What has happened so far in the round being played. */
+/** The wins and payments of a round, in order. */
 export function RoundEvents({ events, nameOf, onRemove }: RoundEventsProps) {
   const { t } = useTranslation()
   return (
@@ -28,14 +29,14 @@ export function RoundEvents({ events, nameOf, onRemove }: RoundEventsProps) {
             </span>
             <span className="min-w-0 flex-1 py-2 text-stone-500">{details.join(t('listSeparator'))}</span>
             <span className="shrink-0 tabular-nums text-stone-700">{t('pointCount', { count: e.points })}</span>
-            <button
+            {onRemove && <button
               type="button"
               onClick={() => onRemove(i)}
               aria-label={t('removeEvent', { name: nameOf(e.player) })}
               className="shrink-0 w-9 h-9 -mr-2 flex items-center justify-center rounded-md text-stone-400 hover:bg-stone-100 hover:text-stone-900 transition-colors"
             >
               <X size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
+            </button>}
           </li>
         )
       })}

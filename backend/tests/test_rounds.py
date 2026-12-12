@@ -1,6 +1,7 @@
 """Tests for round creation validation and session isolation."""
 
 from app import models
+from app.people import link_players
 
 
 def _make_player(db, name, session_id=None):
@@ -142,6 +143,7 @@ def test_players_list_excludes_other_session_scores(client, db_session):
     db_session.add(models.RoundScore(round_id=r2.id, player_id=alice2.id, delta=50))
     db_session.add(models.RoundScore(round_id=r2.id, player_id=bob2.id, delta=-50))
     db_session.commit()
+    link_players(db_session)
 
     response = client.get("/api/players")
     assert response.status_code == 200

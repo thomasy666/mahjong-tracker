@@ -125,7 +125,7 @@ export function ScoreInput() {
 
   const mutation = useMutation({
     mutationFn: (data: { player_id: number; delta: number }[]) =>
-      roundsApi.create(data, recorderPlayer?.id),
+      roundsApi.create(data, recorderPlayer?.id, mode === 'win' ? events : undefined),
     onSuccess: (round) => {
       invalidateGameData(queryClient)
       setRecorded({ id: round.id, number: round.number, token: round.undo_token, entry, events, context: contextKey, mode })

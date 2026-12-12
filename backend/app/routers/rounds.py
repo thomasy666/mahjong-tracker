@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/rounds", tags=["rounds"])
 def _to_schema(r: models.Round, number: int) -> schemas.Round:
     return schemas.Round(
         id=r.id, number=number, recorder_id=r.recorder_id, recorder_ip=r.recorder_ip,
-        created_at=r.created_at,
+        created_at=r.created_at, events=r.events,
         scores=[schemas.RoundScore(player_id=s.player_id, player_name=s.player.name, delta=s.delta)
                 for s in r.scores],
     )
@@ -55,6 +55,17 @@ def _validate_scores(scores: list[schemas.RoundScoreCreate], allowed_ids: set[in
         raise HTTPException(400, f"Player(s) not found in this session: {missing}")
 
 
+def _validate_events(events: list[schemas.RoundEvent], allowed_ids: set[int]) -> None:
+    winners = [e.player for e in events if e.kind == "win"]
+    if len(set(winners)) != len(winners):
+        raise HTTPException(400, "A player can only win once per round")
+    for e in events:
+        if e.player == e.source:
+            raise HTTPException(400, "A player cannot pay themselves")
+        if e.player not in allowed_ids or (e.source != "all" and e.source not in allowed_ids):
+            raise HTTPException(400, "Player not found in this session")
+
+
 def _get_round(db: Session, session_id: int | None, round_id: int) -> models.Round:
     round_obj = _context_rounds(db, session_id).filter(models.Round.id == round_id).first()
     if not round_obj:
@@ -67,6 +78,7 @@ def create_round(round_data: schemas.RoundCreate, request: Request, db: Session 
     session_id = get_active_session_id(db)
     active_ids = {p.id for p in context_players(db, session_id)}
     _validate_scores(round_data.scores, active_ids)
+    _validate_events(round_data.events or [], active_ids)
 
     if round_data.recorder_id is not None and round_data.recorder_id not in active_ids:
         raise HTTPException(400, "Recorder is not part of this session")
@@ -77,6 +89,7 @@ def create_round(round_data: schemas.RoundCreate, request: Request, db: Session 
         # Recorded server-side; a client-supplied value can't be trusted.
         recorder_ip=request.client.host if request.client else None,
         scores=[models.RoundScore(player_id=s.player_id, delta=s.delta) for s in round_data.scores],
+        events=[e.model_dump() for e in round_data.events] if round_data.events else None,
     )
     db.add(db_round)
     db.commit()
@@ -96,6 +109,9 @@ def update_round(round_id: int, data: schemas.RoundUpdate, db: Session = Depends
     allowed = {p.id for p in context_players(db, session_id)} | {s.player_id for s in round_obj.scores}
     _validate_scores(data.scores, allowed)
 
+    # Changed scores no longer match the wins they came from.
+    if {s.player_id: s.delta for s in data.scores} != {s.player_id: s.delta for s in round_obj.scores}:
+        round_obj.events = None
     round_obj.scores = [models.RoundScore(player_id=s.player_id, delta=s.delta) for s in data.scores]
     round_obj.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()

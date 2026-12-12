@@ -2,11 +2,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from .. import schemas
-from ..avatars import delete_avatar
 from ..context import (
     context_players, delete_context_rounds, delete_players, get_active_session_id, player_aggregates,
 )
 from ..database import get_db
+from ..people import delete_unused_avatars
 from ..security import require_admin
 
 router = APIRouter(prefix="/api/game", tags=["game"])
@@ -66,6 +66,5 @@ def reset_game(db: Session = Depends(get_db)):
     removed = [p for p in context_players(db, session_id, include_removed=True) if p.removed_at is not None]
     avatars = delete_players(db, removed)
     db.commit()
-    for filename in avatars:
-        delete_avatar(filename)
+    delete_unused_avatars(db, avatars)
     return {"ok": True}

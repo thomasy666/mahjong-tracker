@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { playersApi, sessionsApi, type Session } from '../api/client'
+import { peopleApi, playersApi, sessionsApi, type Session } from '../api/client'
+import { Avatar } from './Avatar'
 import { InlineFeedback } from './InlineFeedback'
 import { AdminModal } from './AdminModal'
 import { ConfirmModal } from './ConfirmModal'
@@ -13,10 +14,11 @@ import { X } from 'lucide-react'
 const SESSIONS_LIMIT = 5
 
 export function SessionManager({ onSwitched }: { onSwitched?: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
-  const [copyPlayers, setCopyPlayers] = useState(true)
+  // Who plays in the new session; null until changed, meaning the same people as now.
+  const [chosen, setChosen] = useState<number[] | null>(null)
   const [showAll, setShowAll] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
@@ -26,12 +28,18 @@ export function SessionManager({ onSwitched }: { onSwitched?: () => void }) {
   const { data: sessions = [] } = useQuery({ queryKey: ['sessions'], queryFn: sessionsApi.list })
 
   const { data: players = [] } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
+  const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: peopleApi.list })
+  const playing = chosen ?? players.map((p) => p.person_id)
+  const togglePerson = (id: number) =>
+    setChosen(playing.includes(id) ? playing.filter((p) => p !== id) : [...playing, id])
+  // Most nights don't need a name, so the date will do.
+  const today = new Date().toLocaleDateString(i18n.language, { month: 'short', day: 'numeric', year: 'numeric' })
 
   const invalidateAll = () => invalidateGameData(queryClient)
 
   const createMutation = useMutation({
     mutationFn: sessionsApi.create,
-    onSuccess: () => { invalidateAll(); setNewName(''); setError(null); onSwitched?.() },
+    onSuccess: () => { invalidateAll(); setNewName(''); setChosen(null); setError(null); onSwitched?.() },
     onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
@@ -55,7 +63,7 @@ export function SessionManager({ onSwitched }: { onSwitched?: () => void }) {
 
   const handleCreate = (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (newName.trim() && !createMutation.isPending) createMutation.mutate({ name: newName.trim(), copyPlayers: copyPlayers && players.length > 0 })
+    if (!createMutation.isPending) createMutation.mutate({ name: newName.trim() || today, personIds: playing })
   }
 
   const rename = (s: Session) => {
@@ -75,36 +83,49 @@ export function SessionManager({ onSwitched }: { onSwitched?: () => void }) {
 
   return (
     <div>
-      {/* New session input */}
-      <form onSubmit={handleCreate} className="flex gap-2 mb-2">
+      <form onSubmit={handleCreate} className="mb-6 pb-6 border-b border-stone-900/[0.08]">
+        <h3 className="mb-2 text-sm font-medium text-stone-500">{t('newSessionTitle')}</h3>
         <input
           type="text"
           value={newName}
           onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
-          placeholder={t('newSessionName')}
+          placeholder={today}
           aria-label={t('newSessionName')}
           maxLength={100}
-          className={`${inputClass} flex-1`}
+          className={inputClass}
         />
-        <button type="submit" disabled={!newName.trim() || createMutation.isPending} className={btn.primary}>
-          {t('newSession')}
+        {people.length > 0 && (
+          <div role="group" aria-label={t('whoIsPlaying')} className="mt-4">
+            <p className="mb-2 text-sm text-stone-700">{t('whoIsPlaying')}</p>
+            <div className="flex flex-wrap gap-2">
+              {people.map((p) => {
+                const isIn = playing.includes(p.id)
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={isIn}
+                    onClick={() => togglePerson(p.id)}
+                    className={`inline-flex items-center gap-2 h-11 max-w-full pl-1.5 pr-3 rounded-lg border text-sm transition-colors ${
+                      isIn
+                        ? 'bg-felt/[0.08] border-felt text-stone-900 font-medium'
+                        : 'bg-white border-stone-900/10 text-stone-500 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" muted={!isIn} />
+                    <span className="truncate">{p.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        <button type="submit" disabled={createMutation.isPending} className={`${btn.primary} w-full mt-4`}>
+          {t('startSession', { count: playing.length })}
         </button>
       </form>
 
-      {players.length > 0 && (
-        <label className="flex items-center gap-2 min-h-10 mb-2 text-sm text-stone-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={copyPlayers}
-            onChange={(e) => setCopyPlayers(e.target.checked)}
-            className="w-4 h-4 shrink-0 accent-felt"
-          />
-          <span className="min-w-0 truncate">
-            {t('keepPlayers')} <span className="text-stone-500">{players.map((p) => p.name).join(', ')}</span>
-          </span>
-        </label>
-      )}
-
+      <h3 className="mb-2 text-sm font-medium text-stone-500">{t('savedSessions')}</h3>
       {/* Sessions list */}
       <div className="space-y-2">
         {sessions.length === 0 ? (

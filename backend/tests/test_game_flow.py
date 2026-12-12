@@ -1,12 +1,8 @@
-"""Undo without the code, correcting rounds, and starting the next session."""
-
-from pathlib import Path
+"""Undo without the code, and correcting rounds."""
 
 from app import security
-from app.avatars import AVATARS_DIR
 
 ADMIN = {"X-Admin-Code": "8888"}
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
 def _setup(client):
@@ -93,21 +89,3 @@ def test_revision_changes_on_add_and_correction(client):
     body = {"scores": [{"player_id": a, "delta": 2}, {"player_id": b, "delta": -2}]}
     client.put(f"/api/rounds/{r['id']}", json=body, headers=ADMIN)
     assert len({empty, added, _revision(client)}) == 3
-
-
-def test_new_session_can_keep_players(client):
-    a, b = _setup(client)
-    client.post(f"/api/players/{a}/avatar", files={"file": ("a.png", PNG, "image/png")})
-    _record(client, a, b)
-    old = client.get("/api/sessions/active").json()["id"]
-
-    client.post("/api/sessions", json={"name": "Night 2", "copy_players": True})
-    players = client.get("/api/players").json()
-    assert [(p["name"], p["color"], p["score"]) for p in players] == [("A", "#112233", 0), ("B", "#445566", 0)]
-
-    # The photo is a separate file: deleting the old session leaves it alone.
-    client.delete(f"/api/sessions/{old}", headers=ADMIN)
-    assert (Path(AVATARS_DIR) / players[0]["avatar_path"]).exists()
-
-    client.post("/api/sessions", json={"name": "Empty"})
-    assert client.get("/api/players").json() == []

@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 vi.mock('../api/client', async () => {
   const { testRules } = await import('./rules')
   return {
-  playersApi: { list: vi.fn() },
+  playersApi: { list: vi.fn(), join: vi.fn() },
+  peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn() },
   rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), delete: vi.fn() },
@@ -21,9 +22,9 @@ import { ScoreInput } from '../components/ScoreInput'
 import { SessionManager } from '../components/SessionManager'
 
 const players = [
-  { id: 1, name: 'Alice', color: '#000000', avatar_path: null, score: 0 },
-  { id: 2, name: 'Bob', color: '#111111', avatar_path: null, score: 0 },
-  { id: 3, name: 'Cara', color: '#222222', avatar_path: null, score: 0 },
+  { id: 1, person_id: 1, name: 'Alice', color: '#000000', avatar_path: null, score: 0 },
+  { id: 2, person_id: 2, name: 'Bob', color: '#111111', avatar_path: null, score: 0 },
+  { id: 3, person_id: 3, name: 'Cara', color: '#222222', avatar_path: null, score: 0 },
 ]
 
 beforeEach(() => {
@@ -64,9 +65,9 @@ describe('Drawer lazy content', () => {
 
 describe('RoundHistory', () => {
   const rounds = [
-    { id: 9, number: 2, recorder_id: null, recorder_ip: null, created_at: '',
+    { id: 9, number: 2, recorder_id: null, recorder_ip: null, events: null, created_at: '',
       scores: [{ player_id: 1, player_name: 'Alice', delta: -3 }, { player_id: 7, player_name: 'Gone', delta: 3 }] },
-    { id: 4, number: 1, recorder_id: null, recorder_ip: null, created_at: '',
+    { id: 4, number: 1, recorder_id: null, recorder_ip: null, events: null, created_at: '',
       scores: [{ player_id: 1, player_name: 'Alice', delta: 5 }, { player_id: 2, player_name: 'Bob', delta: -5 }] },
   ]
 

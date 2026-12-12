@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { gameApi } from '../api/client'
 import { formatSigned, playerColor, scoreColor } from '../lib/format'
+import { HandStats } from './HandStats'
 import { ScoreChart } from './ScoreChart'
 
 export function Statistics() {
@@ -49,6 +50,7 @@ export function Statistics() {
         </tbody>
       </table>
       </div>
+      <HandStats />
     </div>
   )
 }

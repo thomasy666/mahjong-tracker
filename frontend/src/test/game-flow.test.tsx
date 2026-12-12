@@ -5,23 +5,25 @@ import userEvent from '@testing-library/user-event'
 vi.mock('../api/client', async () => {
   const { testRules } = await import('./rules')
   return {
-  playersApi: { list: vi.fn() },
+  playersApi: { list: vi.fn(), join: vi.fn() },
+  peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn() },
   rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
 }})
 
-import { playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
+import { peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'
 import { ScoreInput } from '../components/ScoreInput'
 import { HouseRules } from '../components/HouseRules'
+import { PlayerManager } from '../components/PlayerManager'
 import { RoundEditor } from '../components/RoundEditor'
 import { SessionManager } from '../components/SessionManager'
 
 const players = ['Alice', 'Bob', 'Cara', 'Dan'].map((name, i) => ({
-  id: i + 1, name, color: '#000000', avatar_path: null, score: 0,
+  id: i + 1, person_id: i + 11, name, color: '#000000', avatar_path: null, score: 0,
 }))
-const round = { id: 7, number: 5, recorder_id: 1, recorder_ip: null, created_at: '', undo_token: 'tok', scores: [] }
+const round = { id: 7, number: 5, recorder_id: 1, recorder_ip: null, events: null, created_at: '', undo_token: 'tok', scores: [] }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -57,6 +59,10 @@ describe('win entry', () => {
     await click(user, 'Out of tiles')
     await waitFor(() => expect(roundsApi.create).toHaveBeenCalledWith(
       [{ player_id: 2, delta: 5 }, { player_id: 4, delta: -5 }], 1,
+      [{
+        kind: 'win', player: 2, source: 4, points: 5,
+        hands: [{ id: 'flush', name: '', count: 1 }, { id: 'flower', name: '', count: 1 }],
+      }],
     ))
   })
 
@@ -156,14 +162,33 @@ describe('RoundEditor', () => {
   })
 })
 
-describe('new session', () => {
-  it('keeps the same players by default', async () => {
+describe('people', () => {
+  const people = [
+    ...players.map((p) => ({ ...p, id: p.person_id, rounds: 4, playing: true })),
+    { id: 20, name: 'Eve', color: '#000000', avatar_path: null, rounds: 9, playing: false },
+    { id: 21, name: 'Typo', color: '#000000', avatar_path: null, rounds: 0, playing: false },
+  ]
+  beforeEach(() => { vi.mocked(peopleApi.list).mockResolvedValue(people) })
+
+  it('starts a session with the same people, or whoever is picked', async () => {
     vi.mocked(sessionsApi.create).mockResolvedValue({} as never)
     const user = userEvent.setup()
     renderWithProviders(<SessionManager />)
-    expect(await screen.findByRole('checkbox', { name: /Keep the same players/ })).toBeChecked()
+    await waitFor(() => expect(screen.getByRole('button', { name: /Dan/ })).toHaveAttribute('aria-pressed', 'true'))
+    await user.click(screen.getByRole('button', { name: /Bob/ }))
+    await user.click(screen.getByRole('button', { name: /Eve/ }))
     await user.type(screen.getByLabelText('New session name'), 'Night 2')
-    await user.click(screen.getByRole('button', { name: 'New' }))
-    await waitFor(() => expect(vi.mocked(sessionsApi.create).mock.calls[0][0]).toEqual({ name: 'Night 2', copyPlayers: true }))
+    await user.click(screen.getByRole('button', { name: 'Start with 4 players' }))
+    await waitFor(() => expect(vi.mocked(sessionsApi.create).mock.calls[0][0]).toEqual({ name: 'Night 2', personIds: [11, 13, 14, 20] }))
+  })
+
+  it('adds someone who played before, and only offers to forget people without rounds', async () => {
+    vi.mocked(playersApi.join).mockResolvedValue({} as never)
+    const user = userEvent.setup()
+    renderWithProviders(<PlayerManager />)
+    await user.click(await screen.findByRole('button', { name: 'Add: Eve' }))
+    expect(vi.mocked(playersApi.join).mock.calls[0][0]).toBe(20)
+    expect(screen.getByRole('button', { name: 'Remove for good: Typo' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove for good: Eve' })).toBeNull()
   })
 })
