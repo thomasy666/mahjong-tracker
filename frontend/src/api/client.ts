@@ -95,6 +95,7 @@ export const roundsApi = {
 export const gameApi = {
   standings: () => api.get<Standing[]>('/game/standings').then(r => r.data),
   statistics: () => api.get<Statistic[]>('/game/statistics').then(r => r.data),
+  allTime: () => api.get<AllTimeStatistics>('/game/all-time').then(r => r.data),
   reset: (adminCode: string) => api.post('/game/reset', null, adminHeaders(adminCode)),
 }
 
@@ -108,6 +109,12 @@ export interface Statistic {
   avg: number
   best: number
   worst: number
+}
+
+/** Ids are person ids, the same in every session. */
+export interface AllTimeStatistics {
+  people: (Statistic & { sessions: number; total: number })[]
+  rounds: { id: number; number: number; session_name: string | null; events: RoundEvent[] }[]
 }
 
 export const adminApi = {

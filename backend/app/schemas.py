@@ -69,6 +69,12 @@ class Statistic(BaseModel):
     worst: int
 
 
+class AllTimePerson(Statistic):
+    """Ids here and in AllTimeRound are person ids, shared by every session."""
+    sessions: int
+    total: int
+
+
 class RoundScoreCreate(BaseModel):
     player_id: int
     delta: int = Field(ge=-1_000_000, le=1_000_000)
@@ -116,6 +122,19 @@ class Round(BaseModel):
     created_at: datetime
     scores: list[RoundScore]
     events: list[RoundEvent] | None = None
+
+
+class AllTimeRound(BaseModel):
+    id: int
+    number: int
+    session_name: str | None
+    events: list[RoundEvent]
+
+
+class AllTimeStatistics(BaseModel):
+    people: list[AllTimePerson]
+    # Only rounds that recorded their wins.
+    rounds: list[AllTimeRound]
 
 
 class RoundCreated(Round):

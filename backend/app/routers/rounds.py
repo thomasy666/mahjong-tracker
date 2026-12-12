@@ -110,7 +110,7 @@ def update_round(round_id: int, data: schemas.RoundUpdate, db: Session = Depends
     _validate_scores(data.scores, allowed)
 
     # Changed scores no longer match the wins they came from.
-    if {s.player_id: s.delta for s in data.scores} != {s.player_id: s.delta for s in round_obj.scores}:
+    if {s.player_id: s.delta for s in data.scores if s.delta} != {s.player_id: s.delta for s in round_obj.scores if s.delta}:
         round_obj.events = None
     round_obj.scores = [models.RoundScore(player_id=s.player_id, delta=s.delta) for s in data.scores]
     round_obj.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)

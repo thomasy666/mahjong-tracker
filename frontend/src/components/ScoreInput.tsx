@@ -29,6 +29,8 @@ import {
   type RecorderMap,
 } from '../lib/recorderStorage'
 
+/** Players at a mahjong table. */
+const SEATS = 4
 const PAYMENT_PRESETS = [1, 2, 3, 4]
 
 /** The win or payment being entered, plus any hand-typed scores. */
@@ -228,8 +230,9 @@ export function ScoreInput() {
     }
     const data = players
       .map((p) => ({ player_id: p.id, delta: deltaOf(p.id) }))
-      .filter((s) => s.delta !== 0)
-    if (data.length === 0) return
+      // Breaking even is a round played too. With more than four, someone sat out.
+      .filter((s) => s.delta !== 0 || players.length <= SEATS)
+    if (!hasEntries) return
     setError(null)
     mutation.mutate(data)
   }

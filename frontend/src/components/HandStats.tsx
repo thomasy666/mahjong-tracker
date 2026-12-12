@@ -1,22 +1,23 @@
 import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { gameApi, roundsApi } from '../api/client'
 import { playerColor } from '../lib/format'
-import { handStats } from '../lib/handStats'
+import { handStats, type WonRound } from '../lib/handStats'
 import { handName } from '../lib/rules'
 
-/** How big everyone wins and with what. Only covers rounds entered as wins. */
-export function HandStats() {
-  const { t } = useTranslation()
-  const { data: rounds } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
-  const { data: standings } = useQuery({ queryKey: ['standings'], queryFn: gameApi.standings })
-  const { players, kinds, biggest } = useMemo(() => handStats(rounds ?? []), [rounds])
+interface HandStatsProps {
+  rounds: WonRound[]
+  /** Whoever the ids in the rounds refer to. */
+  people: { id: number; name: string; color: string; removed: boolean }[]
+}
 
-  if (!rounds || !standings) return null
+/** How big everyone wins and with what. Only covers rounds entered as wins. */
+export function HandStats({ rounds, people: everyone }: HandStatsProps) {
+  const { t } = useTranslation()
+  const { players, kinds, biggest } = useMemo(() => handStats(rounds), [rounds])
+
   if (!biggest) return <p className="text-sm text-stone-500">{t('noHandStats')}</p>
 
-  const people = standings
+  const people = everyone
     .filter((p) => !p.removed || players.has(p.id))
     .map((p) => ({ ...p, stats: players.get(p.id) }))
     .sort((a, b) => (b.stats?.wins ?? 0) - (a.stats?.wins ?? 0))
@@ -38,7 +39,7 @@ export function HandStats() {
           <p className="mt-1 text-sm text-stone-900">
             <span className="font-medium">{people.find((p) => p.id === event.player)?.name}</span>{' '}
             <span className="font-medium tabular-nums">{t('pointCount', { count: event.points })}</span>
-            <span className="text-stone-500"> · {t('roundN', { number: biggest.round })}</span>
+            <span className="text-stone-500"> · {biggest.round.session_name && `${biggest.round.session_name}, `}{t('roundN', { number: biggest.round.number })}</span>
           </p>
           {biggestHands.length > 0 && <p className="mt-1 text-sm text-stone-500">{biggestHands.join(t('listSeparator'))}</p>}
         </div>

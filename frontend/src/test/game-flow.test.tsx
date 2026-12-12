@@ -7,17 +7,19 @@ vi.mock('../api/client', async () => {
   return {
   playersApi: { list: vi.fn(), join: vi.fn() },
   peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn() },
+  gameApi: { statistics: vi.fn(), standings: vi.fn(), allTime: vi.fn() },
   rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
 }})
 
-import { peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
+import { gameApi, peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'
 import { ScoreInput } from '../components/ScoreInput'
 import { HouseRules } from '../components/HouseRules'
 import { PlayerManager } from '../components/PlayerManager'
 import { RoundEditor } from '../components/RoundEditor'
+import { Statistics } from '../components/Statistics'
 import { SessionManager } from '../components/SessionManager'
 
 const players = ['Alice', 'Bob', 'Cara', 'Dan'].map((name, i) => ({
@@ -58,7 +60,7 @@ describe('win entry', () => {
     await click(user, 'Record win')
     await click(user, 'Out of tiles')
     await waitFor(() => expect(roundsApi.create).toHaveBeenCalledWith(
-      [{ player_id: 2, delta: 5 }, { player_id: 4, delta: -5 }], 1,
+      [{ player_id: 1, delta: 0 }, { player_id: 2, delta: 5 }, { player_id: 3, delta: 0 }, { player_id: 4, delta: -5 }], 1,
       [{
         kind: 'win', player: 2, source: 4, points: 5,
         hands: [{ id: 'flush', name: '', count: 1 }, { id: 'flower', name: '', count: 1 }],
@@ -106,7 +108,7 @@ describe('win entry', () => {
     await click(user, 'Record payment')
     expect(screen.getByRole('button', { name: 'Won: Cara' })).toBeEnabled()
     await click(user, 'Out of tiles')
-    await waitFor(() => expect(vi.mocked(roundsApi.create).mock.calls[0][0]).toEqual([{ player_id: 3, delta: 2 }, { player_id: 4, delta: -2 }]))
+    await waitFor(() => expect(vi.mocked(roundsApi.create).mock.calls[0][0].map((s) => s.delta)).toEqual([0, 0, 2, -2]))
   })
 
   it('undoes right after recording without a code and restores the round', async () => {
@@ -190,5 +192,23 @@ describe('people', () => {
     expect(vi.mocked(playersApi.join).mock.calls[0][0]).toBe(20)
     expect(screen.getByRole('button', { name: 'Remove for good: Typo' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove for good: Eve' })).toBeNull()
+  })
+})
+
+describe('statistics', () => {
+  it('switches to results across all sessions', async () => {
+    const stat = { id: 11, name: 'Alice', color: '#000000', removed: false, rounds: 2, win_rate: 50, avg: 1, best: 6, worst: -4 }
+    vi.mocked(gameApi.statistics).mockResolvedValue([])
+    vi.mocked(gameApi.standings).mockResolvedValue([])
+    vi.mocked(roundsApi.list).mockResolvedValue([])
+    vi.mocked(gameApi.allTime).mockResolvedValue({
+      people: [{ ...stat, sessions: 3, total: 42 }],
+      rounds: [{ id: 1, number: 5, session_name: 'Night 2', events: [{ kind: 'win', player: 11, source: 'all', points: 6, hands: [] }] }],
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<Statistics />)
+    await user.click(screen.getByRole('radio', { name: 'All time' }))
+    expect(await screen.findByText('+42')).toBeInTheDocument()
+    expect(screen.getByText(/Night 2, Round 5/)).toBeInTheDocument()
   })
 })

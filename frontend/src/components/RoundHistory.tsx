@@ -113,8 +113,8 @@ export function RoundHistory() {
                     {columns.map((c) => {
                       const delta = scoreMap.get(c.id)
                       return (
-                        <td key={c.id} className={`py-1.5 px-2 text-right font-mono ${delta === undefined ? 'text-stone-300' : scoreColor(delta)}`}>
-                          {delta === undefined ? '–' : formatSigned(delta)}
+                        <td key={c.id} className={`py-1.5 px-2 text-right font-mono ${delta ? scoreColor(delta) : 'text-stone-300'}`}>
+                          {delta ? formatSigned(delta) : '–'}
                         </td>
                       )
                     })}

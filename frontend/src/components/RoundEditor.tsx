@@ -26,7 +26,8 @@ export function RoundEditor({ round, onClose }: { round: Round; onClose: () => v
   }
 
   const deltaOf = (id: number) => Number.parseInt(scores[id] ?? '', 10) || 0
-  const deltas = people.map((p) => ({ player_id: p.id, delta: deltaOf(p.id) })).filter((s) => s.delta !== 0)
+  const deltas = people.map((p) => ({ player_id: p.id, delta: deltaOf(p.id) }))
+    .filter((s) => s.delta !== 0 || round.scores.some((old) => old.player_id === s.player_id))
   const total = deltas.reduce((sum, s) => sum + s.delta, 0)
 
   const done = () => {
@@ -37,7 +38,7 @@ export function RoundEditor({ round, onClose }: { round: Round; onClose: () => v
   const remove = useMutation({ mutationFn: () => roundsApi.delete(round.id, code), onSuccess: done })
   const pending = save.isPending || remove.isPending
   const error = save.error ?? remove.error
-  const canSave = total === 0 && deltas.length > 0 && !!code && !pending
+  const canSave = total === 0 && deltas.some((s) => s.delta !== 0) && !!code && !pending
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()

@@ -52,8 +52,8 @@ export function RecentRounds({ onShowAll }: { onShowAll: () => void }) {
                   return (
                     <span key={p.id} className="flex items-center justify-between h-9 xl:h-10 px-4 xl:text-base">
                       <span className="text-xs text-stone-400">{i === 0 ? round.number : ''}</span>
-                      <span className={delta === undefined ? 'text-stone-300' : scoreColor(delta)}>
-                        {delta === undefined ? '–' : formatSigned(delta)}
+                      <span className={delta ? scoreColor(delta) : 'text-stone-300'}>
+                        {delta ? formatSigned(delta) : '–'}
                       </span>
                     </span>
                   )
