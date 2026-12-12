@@ -13,7 +13,11 @@ import { RankTile } from './RankTile'
 import { DiceButton } from './DiceRoller'
 import { Segmented } from './Segmented'
 import { UndoToast } from './UndoToast'
-import { winDeltas, type WinSource } from '../lib/payout'
+import { HandPicker } from './HandPicker'
+import { RoundEvents } from './RoundEvents'
+import { handPoints, playRound, type HandCounts, type RoundEvent, type Source } from '../lib/round'
+import { readDrafts, writeDrafts, type Drafts } from '../lib/draftRound'
+import { useRules } from '../lib/rules'
 import { usePref } from '../lib/prefs'
 import { Lock } from 'lucide-react'
 import {
@@ -25,18 +29,22 @@ import {
   type RecorderMap,
 } from '../lib/recorderStorage'
 
-const POINT_PRESETS = [1, 2, 4, 8, 16, 32]
+const PAYMENT_PRESETS = [1, 2, 3, 4]
 
-/** Everything entered for the round, kept so an undo can put it back. */
+/** The win or payment being entered, plus any hand-typed scores. */
 interface Entry {
-  winner: number | null
-  source: WinSource | null
-  points: string
+  kind: RoundEvent['kind']
+  /** Who won, or who gets paid. */
+  player: number | null
+  source: Source | null
+  hands: HandCounts
+  /** Typed points; null while they follow from the hand. */
+  points: string | null
   /** Hand-typed score per player; raw text, so partial entries like "-" survive typing. */
   scores: Record<number, string>
 }
 
-const EMPTY: Entry = { winner: null, source: null, points: '', scores: {} }
+const EMPTY: Entry = { kind: 'win', player: null, source: null, hands: {}, points: null, scores: {} }
 
 export function ScoreInput() {
   const { t } = useTranslation()
@@ -51,10 +59,11 @@ export function ScoreInput() {
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
 
   const [mode, setMode] = usePref('entryMode')
-  const [payRule] = usePref('payRule')
+  const { data: rules } = useRules()
   const [entry, setEntry] = useState<Entry>(EMPTY)
   const { scores } = entry
-  const [recorded, setRecorded] = useState<{ id: number; number: number; token: string; entry: Entry; mode: typeof mode } | null>(null)
+  const [recorded, setRecorded] = useState<{ id: number; number: number; token: string; entry: Entry; events: RoundEvent[]; context: string; mode: typeof mode } | null>(null)
+  const [drafts, setDrafts] = useState<Drafts>(readDrafts)
   const dismissUndo = useCallback(() => setRecorded(null), [])
   // Full versioned recorder map (session context -> player id), parsed once.
   const [recorderMap, setRecorderMap] = useState<RecorderMap>(() => readRecorderMap())
@@ -63,6 +72,16 @@ export function ScoreInput() {
 
   // Which session context we are currently recording in.
   const contextKey = recorderContextKey(activeSession?.id ?? null)
+
+  // Wins and payments of the round being played. Anyone removed meanwhile drops out.
+  const seated = (id: number) => players?.some((p) => p.id === id) ?? false
+  const events = (drafts[contextKey] ?? []).filter((e) => seated(e.player) && (e.source === 'all' || seated(e.source)))
+  const saveEvents = (context: string, next: RoundEvent[]) => {
+    const all = { ...drafts, [context]: next }
+    if (next.length === 0) delete all[context]
+    setDrafts(all)
+    writeDrafts(all)
+  }
 
   // The stored recorder for this context, only trusted once the session is known.
   const storedRecorderId = sessionLoading ? undefined : recorderMap[contextKey]
@@ -109,7 +128,8 @@ export function ScoreInput() {
       roundsApi.create(data, recorderPlayer?.id),
     onSuccess: (round) => {
       invalidateGameData(queryClient)
-      setRecorded({ id: round.id, number: round.number, token: round.undo_token, entry, mode })
+      setRecorded({ id: round.id, number: round.number, token: round.undo_token, entry, events, context: contextKey, mode })
+      saveEvents(contextKey, [])
       setEntry(EMPTY)
       setError(null)
     },
@@ -126,6 +146,7 @@ export function ScoreInput() {
       invalidateGameData(queryClient)
       setMode(r.mode)
       setEntry(r.entry)
+      saveEvents(r.context, r.events)
       setRecorded(null)
       setError(null)
     },
@@ -135,22 +156,37 @@ export function ScoreInput() {
     },
   })
 
+  const ids = players?.map((p) => p.id) ?? []
+  const payRule = rules?.pay_rule ?? 'discarder'
+  const soFar = playRound(ids, events, payRule)
+  const roundOver = ids.length > 1 && soFar.out.length >= ids.length - 1
+
   // Choices only count while those players are still at the table.
-  const seated = (id: WinSource | null) => players?.some((p) => p.id === id) ?? false
-  const winner = seated(entry.winner) ? entry.winner : null
-  const source = entry.source === 'self' || seated(entry.source) ? entry.source : null
-  const points = Math.max(Number.parseInt(entry.points, 10) || 0, 0)
-  const computed = players && winner !== null && source !== null && points > 0
-    ? winDeltas(players.map((p) => p.id), winner, source, points, payRule)
+  const player = entry.player !== null && seated(entry.player) ? entry.player : null
+  const source = entry.source === 'all' || (entry.source !== null && seated(entry.source)) ? entry.source : null
+  const entering = mode === 'win' && (player !== null || entry.kind === 'payment')
+  const typedPoints = Math.max(Number.parseInt(entry.points ?? '', 10) || 0, 0)
+  const points = entry.kind === 'win' && entry.points === null && rules
+    ? handPoints(rules, entry.hands, source === 'all')
+    : typedPoints
+  const pending: RoundEvent | null = entering && rules && player !== null && source !== null && points > 0
+    ? {
+        kind: entry.kind, player, source, points,
+        hands: rules.hands
+          .filter((h) => entry.hands[h.id] > 0)
+          .map((h) => ({ id: h.id, name: h.name, count: entry.hands[h.id] })),
+      }
     : null
+  // Includes the win being entered, to show its effect before it is recorded.
+  const computed = pending ? playRound(ids, [...events, pending], payRule).deltas : soFar.deltas
 
   const deltaOf = (id: number) => {
-    if (mode === 'win') return computed?.get(id) ?? 0
+    if (mode === 'win') return computed.get(id) ?? 0
     return Number.parseInt(scores[id] ?? '', 10) || 0
   }
   const total = players?.reduce((sum, p) => sum + deltaOf(p.id), 0) ?? 0
   const hasEntries = players?.some((p) => deltaOf(p.id) !== 0) ?? false
-  const canClear = mode === 'win' ? winner !== null || entry.points !== '' : hasEntries
+  const canClear = mode === 'win' ? entering : hasEntries
 
   const update = (patch: Partial<Entry>) => {
     setEntry((prev) => ({ ...prev, ...patch }))
@@ -170,9 +206,22 @@ export function ScoreInput() {
     setScore(id, raw.startsWith('-') ? raw.slice(1) : `-${raw}`)
   }
 
+  // Switching to typing by hand starts from what the round's wins came to.
+  const changeMode = (next: typeof mode) => {
+    const scores = Object.fromEntries([...soFar.deltas].filter(([, d]) => d !== 0).map(([id, d]) => [id, String(d)]))
+    setMode(next)
+    update({ ...EMPTY, scores: next === 'manual' ? scores : {} })
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canRecord || !players) return
+    if (!canRecord || !players || mutation.isPending) return
+    if (entering) {
+      if (!pending) return
+      saveEvents(contextKey, [...events, pending])
+      update(EMPTY)
+      return
+    }
     if (total !== 0) {
       setError(t('sumMustBeZero'))
       return
@@ -197,6 +246,7 @@ export function ScoreInput() {
   const ranks = new Map(
     [...(players ?? [])].sort((a, b) => b.score - a.score).map((p, i) => [p.id, i + 1]),
   )
+  const hint = entry.kind === 'payment' ? 'hintPaid' : roundOver ? 'hintRoundOver' : events.length > 0 ? 'hintNextWin' : 'hintWinner'
   const roundNumber = activeSession ? activeSession.round_count + 1 : null
 
   return (
@@ -252,18 +302,20 @@ export function ScoreInput() {
               <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2 font-medium tabular-nums leading-none">
                 <span className={`text-[40px] xl:text-[56px] ${scoreColor(p.score)}`}>{formatSigned(p.score)}</span>
                 {/* What this round will do to the total, before it is recorded. */}
-                {mode === 'win' && computed && (
+                {mode === 'win' && (pending || events.length > 0) && (
                   <span className={`text-xl xl:text-2xl ${scoreColor(deltaOf(p.id))}`}>{formatSigned(deltaOf(p.id))}</span>
                 )}
               </div>
               {mode === 'win' ? (
                 <WinButton
                   name={p.name}
-                  role={winner === null ? 'candidate' : winner === p.id ? 'winner' : source === p.id ? 'discarder' : 'other'}
-                  disabled={!canRecord}
+                  kind={entry.kind}
+                  role={player === p.id ? 'winner' : source === p.id ? 'discarder' : player === null ? 'candidate' : 'other'}
+                  place={entry.kind === 'win' ? soFar.out.indexOf(p.id) + 1 : 0}
+                  disabled={!canRecord || (entry.kind === 'win' && roundOver)}
                   onClick={() => {
-                    if (winner === null) update({ winner: p.id })
-                    else if (winner === p.id) update({ winner: null, source: null })
+                    if (player === null) update({ player: p.id })
+                    else if (player === p.id) update({ player: null, source: null })
                     else update({ source: source === p.id ? null : p.id })
                   }}
                 />
@@ -296,38 +348,61 @@ export function ScoreInput() {
         </div>
       )}
 
+      {mode === 'win' && events.length > 0 && (
+        <RoundEvents
+          events={events}
+          nameOf={(id) => players?.find((p) => p.id === id)?.name ?? ''}
+          onRemove={(i) => saveEvents(contextKey, events.filter((_, j) => j !== i))}
+        />
+      )}
+
+      {/* Built up step by step: who paid, then what was in the hand. */}
+      {mode === 'win' && entry.kind === 'win' && player !== null && source !== null && rules && (
+        <div className="px-4 py-3 border-t border-stone-900/[0.08]">
+          <HandPicker hands={rules.hands} counts={entry.hands} onChange={(hands) => update({ hands, points: null })} />
+        </div>
+      )}
+
       {/* Sum + actions */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-stone-900/[0.08] bg-stone-50/60">
         {mode === 'win' ? (
           <div className="flex flex-wrap items-center gap-2 min-h-10">
-            {winner === null ? (
-              <span className="text-sm text-stone-500">{canRecord ? t('hintWinner') : t('selectRecorder')}</span>
+            {player === null ? (
+              <>
+                <span className="text-sm text-stone-500">{canRecord ? t(hint) : t('selectRecorder')}</span>
+                {canRecord && !entering && (
+                  <button type="button" onClick={() => update({ kind: 'payment' })} className={btn.ghost}>
+                    {t('extraPayment')}
+                  </button>
+                )}
+              </>
             ) : (
               <>
                 <button
                   type="button"
-                  aria-pressed={source === 'self'}
-                  onClick={() => update({ source: source === 'self' ? null : 'self' })}
-                  className={source === 'self' ? btn.primary : btn.secondary}
+                  aria-pressed={source === 'all'}
+                  onClick={() => update({ source: source === 'all' ? null : 'all' })}
+                  className={source === 'all' ? btn.primary : btn.secondary}
                 >
-                  {t('selfDrawn')}
+                  {t(entry.kind === 'win' ? 'selfDrawn' : 'everyonePays')}
                 </button>
                 {source === null ? (
-                  <span className="text-sm text-stone-500">{t('hintSource')}</span>
+                  <span className="text-sm text-stone-500">{t(entry.kind === 'win' ? 'hintSource' : 'hintPayer')}</span>
                 ) : (
                   <>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      inputMode="numeric"
-                      value={entry.points}
-                      onChange={(e) => update({ points: e.target.value })}
-                      placeholder={t('points')}
-                      aria-label={t('points')}
-                      className={`${inputClass} !w-24 text-right tabular-nums font-medium`}
-                    />
-                    {POINT_PRESETS.map((n) => (
+                    <label className="flex items-center gap-2 text-sm text-stone-500">
+                      {t('points')}
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        inputMode="numeric"
+                        value={entry.points ?? (points > 0 ? points : '')}
+                        onChange={(e) => update({ points: e.target.value })}
+                        className={`${inputClass} !w-20 text-right tabular-nums font-medium`}
+                      />
+                    </label>
+                    {entry.kind === 'payment' && PAYMENT_PRESETS.map((n) => (
                       <button
                         key={n}
                         type="button"
@@ -360,13 +435,13 @@ export function ScoreInput() {
         <div className="flex items-center gap-2 ml-auto">
           {canClear && (
             <button type="button" onClick={clear} className={btn.ghost}>
-              {t('clear')}
+              {t(mode === 'win' ? 'cancel' : 'clear')}
             </button>
           )}
           <Segmented
             label={t('entryMode')}
             value={mode}
-            onChange={(next) => { setMode(next); clear() }}
+            onChange={changeMode}
             options={[{ value: 'win', label: t('winMode') }, { value: 'manual', label: t('manualMode') }]}
           />
           {mode === 'manual' && (
@@ -374,13 +449,19 @@ export function ScoreInput() {
               {t('balance')}
             </button>
           )}
-          <button
-            type="submit"
-            disabled={total !== 0 || !hasEntries || mutation.isPending || !canRecord}
-            className={btn.primary}
-          >
-            {t('submit')}
-          </button>
+          {entering ? (
+            <button type="submit" disabled={!pending || !canRecord} className={btn.primary}>
+              {t(entry.kind === 'win' ? 'recordWin' : 'recordPayment')}
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={total !== 0 || !hasEntries || mutation.isPending || !canRecord}
+              className={mode === 'win' && !roundOver ? btn.secondary : btn.primary}
+            >
+              {t(mode === 'manual' ? 'submit' : roundOver ? 'finishRound' : 'outOfTiles')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -402,15 +483,27 @@ export function ScoreInput() {
 
 interface WinButtonProps {
   name: string
+  kind: RoundEvent['kind']
   role: 'candidate' | 'winner' | 'discarder' | 'other'
+  /** 1 for the round's first winner and so on; 0 while still playing. */
+  place: number
   disabled: boolean
   onClick: () => void
 }
 
-/** One tap per column: first marks the winner, then who discarded the winning tile. */
-function WinButton({ name, role, disabled, onClick }: WinButtonProps) {
+/** One tap per column: first who won (or gets paid), then who discarded (or pays). */
+function WinButton({ name, kind, role, place, disabled, onClick }: WinButtonProps) {
   const { t } = useTranslation()
-  const label = t(role === 'candidate' ? 'won' : role === 'winner' ? 'winner' : 'discarded')
+  if (place > 0) {
+    return (
+      <p className="mt-4 h-12 flex items-center justify-center rounded-lg bg-stone-100 text-sm font-medium text-stone-500">
+        {t(place <= 3 ? `place${place}` : 'placeN')}
+      </p>
+    )
+  }
+  const label = kind === 'payment'
+    ? t(role === 'candidate' || role === 'winner' ? 'getsPaid' : 'pays')
+    : t(role === 'candidate' ? 'won' : role === 'winner' ? 'winner' : 'discarded')
   const look = {
     candidate: 'bg-white border-stone-900/10 text-stone-800 hover:bg-stone-100',
     winner: 'bg-felt border-felt text-[#fff]',

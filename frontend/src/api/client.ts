@@ -90,6 +90,34 @@ export const adminApi = {
   changeCode: (old_code: string, new_code: string) => api.patch('/admin/code', { old_code, new_code }),
 }
 
+/** Something in a winning hand that adds points. */
+export interface HandRule {
+  id: string
+  /** Empty for built-in hands, which are translated by id. */
+  name: string
+  points: number
+  /** Can occur several times in one hand, e.g. flowers. */
+  repeats: boolean
+  /** Doubles the win instead of adding points. */
+  doubles: boolean
+  /** Added after doubling, e.g. flowers. */
+  never_doubled: boolean
+}
+
+export interface HouseRules {
+  base: number
+  self_drawn: number
+  max_points: number | null
+  /** Off a discard: only the discarder pays, or everyone still in with the discarder double. */
+  pay_rule: 'discarder' | 'shared'
+  hands: HandRule[]
+}
+
+export const rulesApi = {
+  get: () => api.get<HouseRules>('/rules').then(r => r.data),
+  save: (rules: HouseRules) => api.put<HouseRules>('/rules', rules).then(r => r.data),
+}
+
 export interface Session {
   id: number
   name: string

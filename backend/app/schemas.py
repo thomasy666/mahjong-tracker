@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -110,3 +110,44 @@ class Session(BaseModel):
     round_count: int = 0
     # Changes whenever a round is added, removed or corrected.
     revision: str = ""
+
+
+class HandRule(BaseModel):
+    """Something in a winning hand that adds points, e.g. all one suit or a flower."""
+    id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+    # Empty for the built-in ids, which the UI names in the chosen language.
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""
+    points: int = Field(ge=0, le=1000)
+    # Can occur several times in one hand, adding the points each time.
+    repeats: bool = False
+    # Doubles the win instead of adding points.
+    doubles: bool = False
+    # Added after doubling, so a doubled win does not double these points.
+    never_doubled: bool = False
+
+
+def _default_hands() -> list[HandRule]:
+    return [
+        HandRule(id="triplets", points=1),
+        HandRule(id="flush", points=3),
+        HandRule(id="sevenPairs", points=3),
+        HandRule(id="kong", points=1, repeats=True),
+        HandRule(id="kongWin", points=0, doubles=True),
+        HandRule(id="flower", points=1, repeats=True, never_doubled=True),
+    ]
+
+
+class HouseRules(BaseModel):
+    base: int = Field(default=1, ge=0, le=1000)
+    self_drawn: int = Field(default=0, ge=0, le=1000)
+    # The most one win can be worth per paying player; None for no limit.
+    max_points: int | None = Field(default=None, ge=1, le=100_000)
+    pay_rule: Literal["discarder", "shared"] = "discarder"
+    hands: list[HandRule] = Field(default_factory=_default_hands, max_length=40)
+
+    @model_validator(mode="after")
+    def _unique_ids(self):
+        ids = [h.id for h in self.hands]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Hand ids must be unique")
+        return self

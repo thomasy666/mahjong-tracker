@@ -2,12 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async () => {
+  const { testRules } = await import('./rules')
+  return {
   playersApi: { list: vi.fn() },
+  rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), delete: vi.fn() },
   adminApi: { verify: vi.fn() },
-}))
+}})
 
 import { playersApi, roundsApi, sessionsApi, adminApi } from '../api/client'
 import { renderWithProviders } from './render'

@@ -1,16 +1,13 @@
 import { useSyncExternalStore } from 'react'
-import type { PayRule } from './payout'
 
 /** Per-device preferences, shared live between components via localStorage. */
 interface Prefs {
   entryMode: 'win' | 'manual'
-  payRule: PayRule
 }
 
 const OPTIONS: { [K in keyof Prefs]: readonly Prefs[K][] } = {
   // The first option is the default.
   entryMode: ['win', 'manual'],
-  payRule: ['discarder', 'shared'],
 }
 
 const listeners = new Set<() => void>()

@@ -5,11 +5,14 @@ import i18n from '../i18n'
 
 // Mock the API client so tests never hit the network. The module is imported by
 // ScoreInput, so we must mock it before that import resolves.
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async () => {
+  const { testRules } = await import('./rules')
+  return {
   playersApi: { list: vi.fn() },
+  rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { create: vi.fn() },
   sessionsApi: { active: vi.fn() },
-}))
+}})
 
 import { playersApi, roundsApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'

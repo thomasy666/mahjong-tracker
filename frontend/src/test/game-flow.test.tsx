@@ -1,16 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async () => {
+  const { testRules } = await import('./rules')
+  return {
   playersApi: { list: vi.fn() },
+  rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
-}))
+}})
 
-import { playersApi, roundsApi, sessionsApi } from '../api/client'
+import { playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'
 import { ScoreInput } from '../components/ScoreInput'
+import { HouseRules } from '../components/HouseRules'
 import { RoundEditor } from '../components/RoundEditor'
 import { SessionManager } from '../components/SessionManager'
 
@@ -38,36 +42,94 @@ async function enterWin() {
 }
 
 describe('win entry', () => {
-  it('records a win off a discard with the discarder paying', async () => {
+  const click = (user: ReturnType<typeof userEvent.setup>, name: string | RegExp) =>
+    user.click(screen.getByRole('button', { name }))
+
+  it('works out the points from the hand', async () => {
     const user = await enterWin()
-    await user.click(screen.getByRole('button', { name: 'Discarded: Dan' }))
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: '8' }))
-    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await click(user, 'Discarded: Dan')
+    await click(user, /^All one suit/)
+    await click(user, /^Flower/)
+    await click(user, /^Flower/)
+    expect(screen.getByRole('spinbutton', { name: 'Points' })).toHaveValue(6)
+    await click(user, 'One less: Flower')
+    await click(user, 'Record win')
+    await click(user, 'Out of tiles')
     await waitFor(() => expect(roundsApi.create).toHaveBeenCalledWith(
-      [{ player_id: 2, delta: 8 }, { player_id: 4, delta: -8 }], 1,
+      [{ player_id: 2, delta: 5 }, { player_id: 4, delta: -5 }], 1,
     ))
   })
 
-  it('splits a self-drawn win between everyone', async () => {
+  it('plays on after a win, and winners no longer pay', async () => {
     const user = await enterWin()
-    await user.click(screen.getByRole('button', { name: 'Self-drawn' }))
-    await user.type(screen.getByRole('spinbutton', { name: 'Points' }), '5')
-    await user.click(screen.getByRole('button', { name: 'Submit' }))
-    await waitFor(() => expect(vi.mocked(roundsApi.create).mock.calls[0][0].map((s) => s.delta)).toEqual([-5, 15, -5, -5]))
+    await click(user, 'Self-drawn')
+    await click(user, 'Record win')
+    expect(screen.getByText('1st out')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /: Bob$/ })).toBeNull()
+    await click(user, 'Won: Alice')
+    await click(user, 'Self-drawn')
+    await click(user, /^Seven pairs/)
+    await click(user, 'Record win')
+    await click(user, 'Won: Cara')
+    await click(user, 'Discarded: Dan')
+    await click(user, 'Record win')
+    await click(user, 'Finish round')
+    // Bob +3; Alice -1 +8; Cara -1 -4 +1; Dan -1 -4 -1
+    await waitFor(() => expect(vi.mocked(roundsApi.create).mock.calls[0][0].map((s) => s.delta)).toEqual([7, 3, -4, -6]))
   })
 
-  it('undoes right after recording without a code and restores the entry', async () => {
+  it('keeps the round through a reload, and wins can be removed', async () => {
+    const user = await enterWin()
+    await click(user, 'Discarded: Dan')
+    await click(user, 'Record win')
+    cleanup()
+    renderWithProviders(<ScoreInput />)
+    expect(await screen.findByText('Bob won')).toBeInTheDocument()
+    await click(user, 'Remove entry for Bob')
+    expect(screen.getByRole('button', { name: 'Won: Bob' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Out of tiles' })).toBeDisabled()
+  })
+
+  it('records a payment without ending anyone\'s round', async () => {
+    const user = await enterWin()
+    await click(user, 'Cancel')
+    await click(user, 'Extra payment')
+    await click(user, 'Gets paid: Cara')
+    await click(user, 'Pays: Dan')
+    await click(user, '2')
+    await click(user, 'Record payment')
+    expect(screen.getByRole('button', { name: 'Won: Cara' })).toBeEnabled()
+    await click(user, 'Out of tiles')
+    await waitFor(() => expect(vi.mocked(roundsApi.create).mock.calls[0][0]).toEqual([{ player_id: 3, delta: 2 }, { player_id: 4, delta: -2 }]))
+  })
+
+  it('undoes right after recording without a code and restores the round', async () => {
     vi.mocked(roundsApi.undo).mockResolvedValue({} as never)
     const user = await enterWin()
-    await user.click(screen.getByRole('button', { name: 'Discarded: Dan' }))
-    await user.click(screen.getByRole('button', { name: '8' }))
-    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    await click(user, 'Discarded: Dan')
+    await click(user, 'Record win')
+    await click(user, 'Out of tiles')
     await user.click(await screen.findByRole('button', { name: 'Undo' }))
     expect(roundsApi.undo).toHaveBeenCalledWith(7, 'tok')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Winner: Bob' })).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled()
+    expect(await screen.findByText('Bob won')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+})
+
+describe('house rules', () => {
+  it('saves changed points and added hands for everyone', async () => {
+    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    const user = userEvent.setup()
+    renderWithProviders(<HouseRules />)
+    await user.clear(await screen.findByRole('spinbutton', { name: 'All triplets' }))
+    await user.type(screen.getByRole('spinbutton', { name: 'All triplets' }), '2')
+    await user.type(screen.getByLabelText('Add another hand'), 'Dragon')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    await user.click(screen.getByRole('button', { name: 'Save rules' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save rules' })).toBeNull())
+    const sent = vi.mocked(rulesApi.save).mock.calls[0][0]
+    expect(sent.hands[0].points).toBe(2)
+    expect(sent.hands.at(-1)).toMatchObject({ name: 'Dragon', points: 1 })
   })
 })
 
