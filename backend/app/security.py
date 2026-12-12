@@ -103,6 +103,33 @@ def require_admin(
     check_admin_code(db, header_code(x_admin_code), request)
 
 
+# One-time tokens that let the device that just recorded a round undo it
+# without the admin code. In memory: after a restart the code is needed.
+UNDO_SECONDS = 30
+_undo_tokens: dict[int, tuple[str, float]] = {}
+
+
+def issue_undo_token(round_id: int) -> str:
+    now = time.monotonic()
+    for rid in [r for r, (_, expires) in _undo_tokens.items() if expires < now]:
+        del _undo_tokens[rid]
+    token = secrets.token_urlsafe(16)
+    _undo_tokens[round_id] = (token, now + UNDO_SECONDS)
+    return token
+
+
+def use_undo_token(round_id: int, token: str | None) -> bool:
+    stored = _undo_tokens.get(round_id)
+    if not token or not stored:
+        return False
+    expected, expires = stored
+    if time.monotonic() > expires or not hmac.compare_digest(expected.encode(), token.encode()):
+        return False
+    del _undo_tokens[round_id]
+    return True
+
+
 def reset_failures() -> None:
-    """Clear the brute-force counters (used by tests)."""
+    """Clear the in-memory counters and tokens (used by tests)."""
     _failures.clear()
+    _undo_tokens.clear()

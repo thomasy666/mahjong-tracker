@@ -7,7 +7,7 @@ import { RemovedPlayers } from './components/RemovedPlayers'
 import { RecentRounds } from './components/RecentRounds'
 import { SessionStats } from './components/SessionStats'
 import { ScoreInput } from './components/ScoreInput'
-import { DiceRoller } from './components/DiceRoller'
+import { ScoreChart } from './components/ScoreChart'
 import { RoundHistory } from './components/RoundHistory'
 import { Statistics } from './components/Statistics'
 import { PlayerManager } from './components/PlayerManager'
@@ -16,9 +16,9 @@ import { SettingsContent } from './components/Settings'
 import { Drawer } from './components/Drawer'
 import { IconButton } from './components/IconButton'
 import { useLiveSync } from './hooks/useLiveSync'
-import { BarChart3, History, Settings, Users } from 'lucide-react'
+import { BarChart3, ChevronDown, History, Settings, Users } from 'lucide-react'
 
-type DrawerType = 'stats' | 'history' | 'players' | 'settings' | null
+type DrawerType = 'stats' | 'history' | 'players' | 'settings' | 'sessions' | null
 
 function App() {
   const { t, i18n } = useTranslation()
@@ -52,13 +52,17 @@ function App() {
       <div className="max-w-xl md:max-w-[1600px] md:h-full mx-auto flex flex-col">
         {/* Header */}
         <header className="flex items-center justify-between gap-4 min-h-12 mb-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="text-lg font-semibold leading-tight truncate">{t('title')}</h1>
-            <p className="text-[13px] text-stone-500 truncate">
-              {sessionLoading ? '\u00A0' : activeSession ? (
-                <>{t('currentSession')} · <span className="text-stone-800 font-medium">{activeSession.name}</span></>
-              ) : t('noSession')}
-            </p>
+            <button
+              type="button"
+              onClick={() => openDrawer('sessions')}
+              aria-label={`${t('sessions')}: ${activeSession?.name ?? t('noSession')}`}
+              className="flex items-center gap-1 max-w-full h-7 px-1.5 -mx-1.5 rounded-md text-sm text-stone-600 hover:bg-stone-900/[0.05] hover:text-stone-900 transition-colors"
+            >
+              <span className="truncate">{sessionLoading ? '\u00A0' : activeSession?.name ?? t('noSession')}</span>
+              <ChevronDown size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+            </button>
           </div>
           <nav className="flex items-center gap-2 shrink-0">
             {/* Language shortcut is desktop-only; on mobile it lives in Settings. */}
@@ -72,15 +76,18 @@ function App() {
           </nav>
         </header>
 
-        {/* Main view: the board is the table, dice sit beside it. */}
-        <div className="grid gap-3 md:flex-1 md:min-h-0 md:grid-cols-[minmax(0,1fr)_280px] lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Main view: the board is the table, the night's chart and stats sit beside it. */}
+        <div className="grid gap-3 md:flex-1 md:min-h-0 md:grid-rows-[minmax(0,1fr)_auto] lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex flex-col gap-3 md:min-h-0">
             <ScoreInput />
             <RecentRounds onShowAll={() => openDrawer('history')} />
             <RemovedPlayers />
           </div>
-          <aside className="flex flex-col gap-3 md:min-h-0 md:overflow-y-auto">
-            <DiceRoller />
+          <aside className="flex flex-col gap-3 md:grid md:grid-cols-2 lg:flex lg:min-h-0 lg:overflow-y-auto">
+            <section className="flex flex-col lg:flex-1 bg-white rounded-xl border border-stone-900/[0.08] p-4">
+              <h2 className="mb-3 text-sm font-semibold text-stone-900">{t('chartTitle')}</h2>
+              <ScoreChart className="flex-1 min-h-[240px]" />
+            </section>
             <SessionStats onShowAll={() => openDrawer('stats')} />
           </aside>
         </div>
@@ -97,10 +104,10 @@ function App() {
         <PlayerManager />
       </Drawer>
       <Drawer isOpen={activeDrawer === 'settings'} onClose={closeDrawer} title={t('settings')} closeLabel={t('close')}>
-        <div className="space-y-6">
-          <SessionManager />
-          <SettingsContent onClose={closeDrawer} />
-        </div>
+        <SettingsContent onClose={closeDrawer} />
+      </Drawer>
+      <Drawer isOpen={activeDrawer === 'sessions'} onClose={closeDrawer} title={t('sessions')} closeLabel={t('close')}>
+        <SessionManager onSwitched={closeDrawer} />
       </Drawer>
     </div>
   )

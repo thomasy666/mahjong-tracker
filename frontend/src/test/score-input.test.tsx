@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from '../i18n'
@@ -27,8 +27,10 @@ function seedStorage(map: Record<string, number>) {
 }
 
 describe('ScoreInput recorder gating', () => {
+  beforeEach(() => localStorage.setItem('entryMode', 'manual'))
+
   it('disables score entry when the stored recorder no longer exists in the session', async () => {
-    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0 })
+    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0, revision: '' })
     // Only player id 1 exists; the stored recorder for session:1 is the stale id 99.
     mockPlayers.mockResolvedValue([{ id: 1, name: 'Alice', color: '#000', avatar_path: null, score: 0 }])
     seedStorage({ 'session:1': 99 })
@@ -45,7 +47,7 @@ describe('ScoreInput recorder gating', () => {
   })
 
   it('enables score entry when the stored recorder is a valid session player', async () => {
-    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0 })
+    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0, revision: '' })
     mockPlayers.mockResolvedValue([{ id: 1, name: 'Alice', color: '#000', avatar_path: null, score: 0 }])
     seedStorage({ 'session:1': 1 })
 
@@ -59,12 +61,12 @@ describe('ScoreInput recorder gating', () => {
   })
 
   it('includes the current recorder id when submitting a round', async () => {
-    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0 })
+    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0, revision: '' })
     mockPlayers.mockResolvedValue([
       { id: 1, name: 'Alice', color: '#000', avatar_path: null, score: 0 },
       { id: 2, name: 'Bob', color: '#111', avatar_path: null, score: 0 },
     ])
-    mockCreate.mockResolvedValue({ id: 1, number: 1, recorder_id: 1, recorder_ip: null, created_at: '', scores: [] })
+    mockCreate.mockResolvedValue({ id: 1, number: 1, recorder_id: 1, recorder_ip: null, created_at: '', scores: [], undo_token: 'tok' })
     seedStorage({ 'session:1': 1 })
 
     renderWithProviders(<ScoreInput />)
@@ -93,7 +95,7 @@ describe('ScoreInput recorder gating', () => {
   })
 
   it('switches language without breaking the recorder UI', async () => {
-    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0 })
+    mockActive.mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0, revision: '' })
     mockPlayers.mockResolvedValue([{ id: 1, name: 'Alice', color: '#000', avatar_path: null, score: 0 }])
     seedStorage({ 'session:1': 1 })
 

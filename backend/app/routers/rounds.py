@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session, selectinload
 
 from .. import models, schemas
 from ..context import context_players, get_active_session_id, in_context
 from ..database import get_db
-from ..security import require_admin
+from ..security import check_admin_code, header_code, issue_undo_token, require_admin, use_undo_token
 
 router = APIRouter(prefix="/api/rounds", tags=["rounds"])
 
@@ -36,28 +38,38 @@ def list_rounds(db: Session = Depends(get_db)):
     return [_to_schema(r, total - i) for i, r in enumerate(rounds)]
 
 
-@router.post("", response_model=schemas.Round)
-def create_round(round_data: schemas.RoundCreate, request: Request, db: Session = Depends(get_db)):
-    if not round_data.scores:
+def _validate_scores(scores: list[schemas.RoundScoreCreate], allowed_ids: set[int]) -> None:
+    if not scores:
         raise HTTPException(400, "Scores must not be empty")
 
-    total = sum(s.delta for s in round_data.scores)
+    total = sum(s.delta for s in scores)
     if total != 0:
         raise HTTPException(400, f"Scores must sum to zero, got {total}")
 
-    player_ids = [s.player_id for s in round_data.scores]
+    player_ids = [s.player_id for s in scores]
     if len(set(player_ids)) != len(player_ids):
         raise HTTPException(400, "Duplicate player in scores")
 
+    missing = [pid for pid in player_ids if pid not in allowed_ids]
+    if missing:
+        raise HTTPException(400, f"Player(s) not found in this session: {missing}")
+
+
+def _get_round(db: Session, session_id: int | None, round_id: int) -> models.Round:
+    round_obj = _context_rounds(db, session_id).filter(models.Round.id == round_id).first()
+    if not round_obj:
+        raise HTTPException(404, "Round not found")
+    return round_obj
+
+
+@router.post("", response_model=schemas.RoundCreated)
+def create_round(round_data: schemas.RoundCreate, request: Request, db: Session = Depends(get_db)):
     session_id = get_active_session_id(db)
     active_ids = {p.id for p in context_players(db, session_id)}
+    _validate_scores(round_data.scores, active_ids)
 
     if round_data.recorder_id is not None and round_data.recorder_id not in active_ids:
         raise HTTPException(400, "Recorder is not part of this session")
-
-    missing = [pid for pid in player_ids if pid not in active_ids]
-    if missing:
-        raise HTTPException(400, f"Player(s) not found in this session: {missing}")
 
     db_round = models.Round(
         session_id=session_id,
@@ -70,15 +82,40 @@ def create_round(round_data: schemas.RoundCreate, request: Request, db: Session 
     db.commit()
     db.refresh(db_round)
     number = _context_rounds(db, session_id).count()
-    return _to_schema(db_round, number)
+    return schemas.RoundCreated(
+        **_to_schema(db_round, number).model_dump(), undo_token=issue_undo_token(db_round.id),
+    )
 
 
-@router.delete("/{round_id}", dependencies=[Depends(require_admin)])
-def delete_round(round_id: int, db: Session = Depends(get_db)):
+@router.put("/{round_id}", response_model=schemas.Round, dependencies=[Depends(require_admin)])
+def update_round(round_id: int, data: schemas.RoundUpdate, db: Session = Depends(get_db)):
+    """Correct the scores of an existing round."""
     session_id = get_active_session_id(db)
-    round_obj = _context_rounds(db, session_id).filter(models.Round.id == round_id).first()
-    if not round_obj:
-        raise HTTPException(404, "Round not found")
+    round_obj = _get_round(db, session_id, round_id)
+    # Removed players can only be corrected in rounds they actually played.
+    allowed = {p.id for p in context_players(db, session_id)} | {s.player_id for s in round_obj.scores}
+    _validate_scores(data.scores, allowed)
+
+    round_obj.scores = [models.RoundScore(player_id=s.player_id, delta=s.delta) for s in data.scores]
+    round_obj.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    db.refresh(round_obj)
+    number = _context_rounds(db, session_id).filter(models.Round.id <= round_id).count()
+    return _to_schema(round_obj, number)
+
+
+@router.delete("/{round_id}")
+def delete_round(
+    round_id: int,
+    request: Request,
+    x_admin_code: str | None = Header(default=None),
+    x_undo_token: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Delete a round. Needs the admin code, or the token from just recording it."""
+    round_obj = _get_round(db, get_active_session_id(db), round_id)
+    if not use_undo_token(round_id, x_undo_token):
+        check_admin_code(db, header_code(x_admin_code), request)
     db.delete(round_obj)
     db.commit()
     return {"ok": True}

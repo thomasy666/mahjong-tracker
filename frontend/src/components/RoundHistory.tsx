@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { roundsApi, playersApi } from '../api/client'
+import { roundsApi, playersApi, type Round } from '../api/client'
 import { AdminModal } from './AdminModal'
+import { RoundEditor } from './RoundEditor'
 import { InlineFeedback } from './InlineFeedback'
 import { getErrorMessage } from '../api/errors'
 import { invalidateGameData } from '../lib/queries'
 import { formatSigned, scoreColor } from '../lib/format'
 import { btn } from '../lib/buttons'
-import { Undo2 } from 'lucide-react'
+import { Pencil, Undo2 } from 'lucide-react'
 
 interface Column {
   id: number
@@ -22,6 +23,7 @@ export function RoundHistory() {
   const { data: rounds, isPending } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
   const [showAdminModal, setShowAdminModal] = useState(false)
+  const [editing, setEditing] = useState<Round | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const deleteMutation = useMutation({
@@ -63,7 +65,7 @@ export function RoundHistory() {
           <button
             onClick={() => setShowAdminModal(true)}
             disabled={deleteMutation.isPending}
-            className={`${btn.secondary} h-8 px-3`}
+            className={`${btn.secondary} !h-8 !px-3`}
           >
             <Undo2 size={16} strokeWidth={1.5} aria-hidden="true" />{t('undoLast')}
           </button>
@@ -97,7 +99,17 @@ export function RoundHistory() {
                 const scoreMap = new Map(round.scores.map((s) => [s.player_id, s.delta]))
                 return (
                   <tr key={round.id} className="border-b border-stone-100">
-                    <th scope="row" className="py-1.5 px-1 text-left font-normal text-stone-400">{round.number}</th>
+                    <th scope="row" className="py-1.5 px-1 text-left font-normal">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(round)}
+                        aria-label={t('editRound', { number: round.number })}
+                        className="inline-flex items-center gap-1.5 h-8 px-1 -mx-1 rounded text-stone-500 hover:text-stone-900 transition-colors"
+                      >
+                        {round.number}
+                        <Pencil size={12} strokeWidth={1.5} aria-hidden="true" className="text-stone-400" />
+                      </button>
+                    </th>
                     {columns.map((c) => {
                       const delta = scoreMap.get(c.id)
                       return (
@@ -127,6 +139,7 @@ export function RoundHistory() {
         </div>
       )}
 
+      {editing && <RoundEditor round={editing} onClose={() => setEditing(null)} />}
       {showAdminModal && latest && (
         <AdminModal
           onVerified={handleUndo}

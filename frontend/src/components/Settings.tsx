@@ -11,6 +11,8 @@ import { btn, inputClass } from '../lib/buttons'
 import { KeyRound, RotateCcw } from 'lucide-react'
 import { Segmented } from './Segmented'
 import { useTheme, type ThemePref } from '../lib/theme'
+import { usePref } from '../lib/prefs'
+import type { PayRule } from '../lib/payout'
 
 const MIN_CODE_LENGTH = 4
 
@@ -18,6 +20,7 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [theme, setTheme] = useTheme()
+  const [payRule, setPayRule] = usePref('payRule')
   const [showResetModal, setShowResetModal] = useState(false)
   const [showChangeCodeModal, setShowChangeCodeModal] = useState(false)
   const [oldCode, setOldCode] = useState('')
@@ -60,6 +63,22 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
 
   return (
     <>
+      <h3 className="text-sm font-medium text-stone-500 mb-2">{t('houseRules')}</h3>
+      <div className="mb-6">
+        <div className="flex items-center justify-between gap-3 min-h-10">
+          <span className="text-sm text-stone-700">{t('payRule')}</span>
+          <Segmented<PayRule>
+            label={t('payRule')}
+            value={payRule}
+            onChange={setPayRule}
+            options={[
+              { value: 'discarder', label: t('payRuleDiscarder') },
+              { value: 'shared', label: t('payRuleShared') },
+            ]}
+          />
+        </div>
+        <p className="text-xs text-stone-500">{t(payRule === 'discarder' ? 'payRuleDiscarderHint' : 'payRuleSharedHint')}</p>
+      </div>
       <h3 className="text-sm font-medium text-stone-500 mb-2">{t('preferences')}</h3>
       <div className="flex items-center justify-between h-10">
         <span className="text-sm text-stone-700">{t('theme')}</span>
@@ -83,7 +102,7 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
             i18n.changeLanguage(newLang)
             localStorage.setItem('lang', newLang)
           }}
-          className={`${btn.secondary} h-7 px-2.5 text-xs`}
+          className={`${btn.secondary} !h-7 !px-2.5 text-xs`}
           aria-label={t('language')}
         >
           {i18n.language === 'en' ? '中文' : 'EN'}

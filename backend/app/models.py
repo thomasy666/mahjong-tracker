@@ -33,6 +33,8 @@ class Round(Base):
     recorder_id = Column(Integer, ForeignKey("players.id"), nullable=True)
     recorder_ip = Column(String(45), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
+    # Set when a round is corrected, so other devices notice the change.
+    updated_at = Column(DateTime, nullable=True)
     scores = relationship("RoundScore", back_populates="round", cascade="all, delete-orphan")
     recorder = relationship("Player")
     session = relationship("Session", back_populates="rounds")

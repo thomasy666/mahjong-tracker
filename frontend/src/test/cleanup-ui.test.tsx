@@ -25,7 +25,7 @@ const players = [
 
 beforeEach(() => {
   vi.mocked(playersApi.list).mockResolvedValue(players)
-  vi.mocked(sessionsApi.active).mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0 })
+  vi.mocked(sessionsApi.active).mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 0, revision: '' })
   vi.mocked(adminApi.verify).mockResolvedValue({} as never)
 })
 
@@ -94,6 +94,7 @@ describe('RoundHistory', () => {
 
 describe('ScoreInput helpers', () => {
   beforeEach(() => {
+    localStorage.setItem('entryMode', 'manual')
     localStorage.setItem('mahjong_recorder_v1', JSON.stringify({ v: 1, recorders: { 'session:1': 1 } }))
   })
 
@@ -126,7 +127,7 @@ describe('ScoreInput helpers', () => {
 describe('SessionManager deletion', () => {
   it('asks for the admin code when the session has rounds and sends it', async () => {
     vi.mocked(sessionsApi.list).mockResolvedValue([
-      { id: 5, name: 'Friday', created_at: '2026-01-01', is_active: false, round_count: 3 },
+      { id: 5, name: 'Friday', created_at: '2026-01-01', is_active: false, round_count: 3, revision: '' },
     ])
     vi.mocked(sessionsApi.delete).mockResolvedValue({} as never)
     renderWithProviders(<SessionManager />)
@@ -141,7 +142,7 @@ describe('SessionManager deletion', () => {
 
   it('uses a plain confirm (no code) for an empty session', async () => {
     vi.mocked(sessionsApi.list).mockResolvedValue([
-      { id: 6, name: 'Empty', created_at: '2026-01-01', is_active: false, round_count: 0 },
+      { id: 6, name: 'Empty', created_at: '2026-01-01', is_active: false, round_count: 0, revision: '' },
     ])
     vi.mocked(sessionsApi.delete).mockResolvedValue({} as never)
     renderWithProviders(<SessionManager />)

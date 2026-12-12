@@ -1,7 +1,7 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dices } from 'lucide-react'
-import { Card } from './Card'
+import { Modal } from './Modal'
 import { btn } from '../lib/buttons'
 
 const FACE_TARGETS: Record<number, { x: number; y: number }> = {
@@ -161,7 +161,22 @@ function TableTop({ activeWall, breakPoint, directions }: { activeWall: number |
   )
 }
 
-export function DiceRoller() {
+/** The roll button; the felt table opens large in a dialog and is gone once play starts. */
+export function DiceButton() {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={`${btn.secondary} !h-8 !px-3`}>
+        <Dices size={16} strokeWidth={1.5} aria-hidden="true" />
+        {t('roll')}
+      </button>
+      {open && <DiceDialog onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function DiceDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const [dice, setDice] = useState([1, 1])
   const [rot1, setRot1] = useState({ x: 0, y: 0 })
@@ -171,6 +186,7 @@ export function DiceRoller() {
   const [breakPoint, setBreakPoint] = useState(1)
   const state1 = useRef({ x: 0, y: 0 })
   const state2 = useRef({ x: 0, y: 0 })
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const directions = [t('dirSelf'), t('dirRight'), t('dirAcross'), t('dirLeft')]
 
@@ -202,7 +218,7 @@ export function DiceRoller() {
     state2.current = { x: nextX2, y: nextY2 }
     setRot2({ x: nextX2, y: nextY2 })
 
-    setTimeout(() => {
+    settle.current = setTimeout(() => {
       const sum = v1 + v2
       const bp = Math.min(v1, v2)
       setDice([v1, v2])
@@ -212,19 +228,22 @@ export function DiceRoller() {
     }, 1500)
   }
 
+  // Opening the dialog is the roll; a short delay lets the dice render first.
+  useEffect(() => {
+    const start = setTimeout(roll, 80)
+    return () => {
+      clearTimeout(start)
+      clearTimeout(settle.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const sum = dice[0] + dice[1]
+  const settled = activeWall !== null && !rolling
 
   return (
-    <Card
-      title={t('diceRoller')}
-      action={
-        <button onClick={roll} disabled={rolling} className={`${btn.secondary} h-8 px-3`}>
-          <Dices size={16} strokeWidth={1.5} aria-hidden="true" />
-          {t('roll')}
-        </button>
-      }
-    >
-      <div className="relative mx-auto w-full max-w-[320px] aspect-square">
+    <Modal title={t('diceRoller')} onClose={onClose}>
+      <div className="relative mx-auto w-full aspect-square">
         <TableTop activeWall={rolling ? null : activeWall} breakPoint={breakPoint} directions={directions} />
         <div className="absolute inset-0 flex items-center justify-center gap-4">
           <Cube rotX={rot1.x} rotY={rot1.y} />
@@ -233,12 +252,16 @@ export function DiceRoller() {
       </div>
       <div className="mt-3 flex items-baseline justify-between gap-3 tabular-nums" aria-live="polite">
         <span className="text-sm text-stone-500">
-          {t('sum')} <span className="ml-1 text-[28px] leading-none font-medium text-stone-900">{rolling ? '–' : sum}</span>
+          {t('sum')} <span className="ml-1 text-[28px] leading-none font-medium text-stone-900">{settled ? sum : '–'}</span>
         </span>
-        <span className={`text-sm text-right ${activeWall !== null && !rolling ? 'text-stone-700' : 'invisible'}`}>
+        <span className={`text-sm text-right ${settled ? 'text-stone-700' : 'invisible'}`}>
           {t('breakFrom')} <span className="font-medium text-stone-900">{directions[activeWall ?? 0]}</span> · {breakPoint}
         </span>
       </div>
-    </Card>
+      <div className="flex gap-2 mt-4">
+        <button type="button" onClick={roll} disabled={rolling} className={`${btn.secondary} flex-1`}>{t('rollAgain')}</button>
+        <button type="button" onClick={onClose} className={`${btn.primary} flex-1`}>{t('done')}</button>
+      </div>
+    </Modal>
   )
 }

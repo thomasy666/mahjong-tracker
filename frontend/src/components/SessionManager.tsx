@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { sessionsApi, type Session } from '../api/client'
+import { playersApi, sessionsApi, type Session } from '../api/client'
 import { InlineFeedback } from './InlineFeedback'
 import { AdminModal } from './AdminModal'
 import { ConfirmModal } from './ConfirmModal'
@@ -12,10 +12,11 @@ import { X } from 'lucide-react'
 
 const SESSIONS_LIMIT = 5
 
-export function SessionManager() {
+export function SessionManager({ onSwitched }: { onSwitched?: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
+  const [copyPlayers, setCopyPlayers] = useState(true)
   const [showAll, setShowAll] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
@@ -24,17 +25,19 @@ export function SessionManager() {
 
   const { data: sessions = [] } = useQuery({ queryKey: ['sessions'], queryFn: sessionsApi.list })
 
+  const { data: players = [] } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
+
   const invalidateAll = () => invalidateGameData(queryClient)
 
   const createMutation = useMutation({
     mutationFn: sessionsApi.create,
-    onSuccess: () => { invalidateAll(); setNewName(''); setError(null) },
+    onSuccess: () => { invalidateAll(); setNewName(''); setError(null); onSwitched?.() },
     onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const loadMutation = useMutation({
     mutationFn: sessionsApi.load,
-    onSuccess: () => { invalidateAll(); setError(null) },
+    onSuccess: () => { invalidateAll(); setError(null); onSwitched?.() },
     onError: (err) => setError(getErrorMessage(err, t('loadError'))),
   })
 
@@ -52,7 +55,7 @@ export function SessionManager() {
 
   const handleCreate = (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (newName.trim() && !createMutation.isPending) createMutation.mutate(newName.trim())
+    if (newName.trim() && !createMutation.isPending) createMutation.mutate({ name: newName.trim(), copyPlayers: copyPlayers && players.length > 0 })
   }
 
   const rename = (s: Session) => {
@@ -73,8 +76,7 @@ export function SessionManager() {
   return (
     <div>
       {/* New session input */}
-      <h3 className="text-sm font-medium text-stone-500 mb-3">{t('sessions')}</h3>
-      <form onSubmit={handleCreate} className="flex gap-2 mb-4">
+      <form onSubmit={handleCreate} className="flex gap-2 mb-2">
         <input
           type="text"
           value={newName}
@@ -88,6 +90,20 @@ export function SessionManager() {
           {t('newSession')}
         </button>
       </form>
+
+      {players.length > 0 && (
+        <label className="flex items-center gap-2 min-h-10 mb-2 text-sm text-stone-700 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={copyPlayers}
+            onChange={(e) => setCopyPlayers(e.target.checked)}
+            className="w-4 h-4 shrink-0 accent-felt"
+          />
+          <span className="min-w-0 truncate">
+            {t('keepPlayers')} <span className="text-stone-500">{players.map((p) => p.name).join(', ')}</span>
+          </span>
+        </label>
+      )}
 
       {/* Sessions list */}
       <div className="space-y-2">
@@ -116,7 +132,7 @@ export function SessionManager() {
                       aria-label={t('rename')}
                       maxLength={100}
                       autoFocus
-                      className={`${inputClass} h-8`}
+                      className={`${inputClass} !h-8`}
                     />
                   ) : (
                     <button
@@ -138,7 +154,7 @@ export function SessionManager() {
                     <button
                       onClick={() => loadMutation.mutate(s.id)}
                       disabled={loadMutation.isPending}
-                      className={`${btn.secondary} h-8 px-3`}
+                      className={`${btn.secondary} !h-8 !px-3`}
                     >
                       {t('load')}
                     </button>

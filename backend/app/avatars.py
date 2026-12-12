@@ -1,6 +1,7 @@
 """Avatar file storage."""
 
 import os
+import shutil
 import uuid
 
 AVATARS_DIR = os.getenv(
@@ -35,6 +36,18 @@ def save_avatar(content: bytes, ext: str) -> str:
     with open(os.path.join(AVATARS_DIR, filename), "wb") as f:
         f.write(content)
     return filename
+
+
+def copy_avatar(filename: str | None) -> str | None:
+    """Duplicate an avatar, so each player owns (and can delete) their own file."""
+    if not filename or os.path.basename(filename) != filename:
+        return None
+    new_name = f"{uuid.uuid4().hex}{os.path.splitext(filename)[1]}"
+    try:
+        shutil.copyfile(os.path.join(AVATARS_DIR, filename), os.path.join(AVATARS_DIR, new_name))
+    except FileNotFoundError:
+        return None
+    return new_name
 
 
 def delete_avatar(filename: str | None) -> None:

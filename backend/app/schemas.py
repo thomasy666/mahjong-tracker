@@ -59,6 +59,10 @@ class RoundCreate(BaseModel):
     recorder_id: int | None = None
 
 
+class RoundUpdate(BaseModel):
+    scores: list[RoundScoreCreate]
+
+
 class RoundScore(BaseModel):
     player_id: int
     player_name: str
@@ -74,6 +78,11 @@ class Round(BaseModel):
     scores: list[RoundScore]
 
 
+class RoundCreated(Round):
+    # Lets the device that recorded the round take it back for a short while.
+    undo_token: str
+
+
 class AdminVerify(BaseModel):
     code: str
 
@@ -85,6 +94,8 @@ class AdminCodeChange(BaseModel):
 
 class SessionCreate(BaseModel):
     name: Name
+    # Bring the current players (without their scores) into the new session.
+    copy_players: bool = False
 
 
 class SessionUpdate(BaseModel):
@@ -97,3 +108,5 @@ class Session(BaseModel):
     created_at: datetime
     is_active: bool
     round_count: int = 0
+    # Changes whenever a round is added, removed or corrected.
+    revision: str = ""

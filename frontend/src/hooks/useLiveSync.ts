@@ -8,8 +8,8 @@ const POLL_MS = 5000
 /**
  * Keeps every device at the table in sync with one cheap poll.
  *
- * Only the active session (id + round count) is polled; when it changes —
- * someone recorded/undid a round or switched sessions on another device —
+ * Only the active session (id + revision) is polled; when it changes —
+ * someone recorded, undid or corrected a round, or switched sessions on another device —
  * all game data is refetched. Polling pauses while the tab is hidden.
  */
 export function useLiveSync() {
@@ -20,7 +20,7 @@ export function useLiveSync() {
     refetchInterval: POLL_MS,
   })
 
-  const signature = data === undefined ? undefined : `${data?.id ?? 'default'}:${data?.round_count ?? 0}`
+  const signature = data === undefined ? undefined : `${data?.id ?? 'default'}:${data?.revision ?? ''}`
   const previous = useRef(signature)
 
   useEffect(() => {

@@ -156,7 +156,7 @@ export function PlayerManager() {
                   }}
                   aria-label={t('rename')}
                   maxLength={100}
-                  className={`${inputClass} h-8 text-sm flex-1`}
+                  className={`${inputClass} !h-8 text-sm flex-1`}
                   autoFocus
                 />
                 <button onClick={() => saveEdit(p)} aria-label={t('save')} className={`${btn.ghost} text-up`}><Check size={16} strokeWidth={1.5} aria-hidden="true" /></button>

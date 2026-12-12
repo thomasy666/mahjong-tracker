@@ -35,6 +35,11 @@ export interface Round {
   scores: RoundScore[]
 }
 
+/** Returned only to the device that recorded the round. */
+export interface RecordedRound extends Round {
+  undo_token: string
+}
+
 export const playersApi = {
   list: () => api.get<Player[]>('/players').then(r => r.data),
   create: (name: string, color: string) => api.post<Player>('/players', { name, color }).then(r => r.data),
@@ -53,7 +58,12 @@ export const playersApi = {
 export const roundsApi = {
   list: () => api.get<Round[]>('/rounds').then(r => r.data),
   create: (scores: { player_id: number; delta: number }[], recorder_id?: number) =>
-    api.post<Round>('/rounds', { scores, recorder_id }).then(r => r.data),
+    api.post<RecordedRound>('/rounds', { scores, recorder_id }).then(r => r.data),
+  update: (id: number, scores: { player_id: number; delta: number }[], adminCode: string) =>
+    api.put<Round>(`/rounds/${id}`, { scores }, adminHeaders(adminCode)).then(r => r.data),
+  /** Take back a round this device just recorded; works briefly, without the admin code. */
+  undo: (id: number, undoToken: string) =>
+    api.delete(`/rounds/${id}`, { headers: { 'X-Undo-Token': undoToken } }),
   delete: (id: number, adminCode: string) => api.delete(`/rounds/${id}`, adminHeaders(adminCode)),
 }
 
@@ -86,12 +96,15 @@ export interface Session {
   created_at: string
   is_active: boolean
   round_count: number
+  /** Changes whenever a round is added, removed or corrected. */
+  revision: string
 }
 
 export const sessionsApi = {
   list: () => api.get<Session[]>('/sessions').then(r => r.data),
   active: () => api.get<Session | null>('/sessions/active').then(r => r.data),
-  create: (name: string) => api.post<Session>('/sessions', { name }).then(r => r.data),
+  create: ({ name, copyPlayers }: { name: string; copyPlayers: boolean }) =>
+    api.post<Session>('/sessions', { name, copy_players: copyPlayers }).then(r => r.data),
   load: (id: number) => api.post<Session>(`/sessions/${id}/load`).then(r => r.data),
   rename: (id: number, name: string) => api.patch<Session>(`/sessions/${id}`, { name }).then(r => r.data),
   /** Sessions with rounds need the admin code. */

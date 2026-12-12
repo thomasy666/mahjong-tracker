@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { playersApi, roundsApi } from '../api/client'
@@ -23,15 +23,14 @@ function niceStep(range: number, count: number) {
   return (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag
 }
 
-function useSize<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
+/** Tracks an element's size. A callback ref, so it also works when the element appears later. */
+function useSize() {
   const [size, setSize] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const el = ref.current
+  const ref = useCallback((el: HTMLDivElement | null) => {
     if (!el) return
-    const update = () => setSize({ width: el.clientWidth, height: el.clientHeight })
-    update()
-    const ro = new ResizeObserver(update)
+    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight })
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -46,7 +45,7 @@ export function ScoreChart({ className = '' }: { className?: string }) {
   const { t } = useTranslation()
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
   const { data: rounds } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
-  const [boxRef, { width, height }] = useSize<HTMLDivElement>()
+  const [boxRef, { width, height }] = useSize()
   const [hover, setHover] = useState<number | null>(null)
 
   const series = useMemo<Series[]>(() => {
@@ -103,7 +102,7 @@ export function ScoreChart({ className = '' }: { className?: string }) {
     <div className={`flex flex-col min-h-0 ${className}`}>
       {/* Legend doubles as the readout for the hovered round. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
-        <span className="text-xs text-stone-500 w-16">
+        <span className="basis-full text-xs text-stone-500">
           {hover === null ? t('total') : hover === 0 ? t('start') : t('roundN', { number: hover })}
         </span>
         {series.map((s) => (

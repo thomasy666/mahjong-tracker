@@ -12,16 +12,16 @@ export function IconButton({ icon: Icon, label, isActive, onClick }: IconButtonP
     <button
       type="button"
       onClick={onClick}
-      title={label}
       aria-label={label}
       aria-pressed={isActive}
-      className={`w-10 h-10 flex items-center justify-center rounded-lg border transition-colors duration-150 ${
+      className={`h-10 w-10 md:w-auto md:px-3 flex items-center justify-center gap-2 rounded-lg text-sm border transition-colors duration-150 ${
         isActive
           ? 'bg-stone-900 border-stone-900 text-white'
-          : 'bg-white border-stone-900/10 text-stone-500 hover:text-stone-900 hover:bg-stone-50'
+          : 'bg-white border-stone-900/10 text-stone-600 hover:text-stone-900 hover:bg-stone-50'
       }`}
     >
       <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+      <span className="hidden md:inline">{label}</span>
     </button>
   )
 }
