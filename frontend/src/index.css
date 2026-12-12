@@ -30,3 +30,35 @@ html:lang(zh-Hans) body {
   outline: 2px solid var(--color-felt);
   outline-offset: 2px;
 }
+
+html {
+  color-scheme: light;
+  --player-lift: 0%;
+}
+
+/* Dark theme. Components are written against the stone ramp and white, so the
+   theme swaps those values: surfaces go dark, text goes light, and the primary
+   button (stone-900 fill, white text) becomes an off-white button with dark
+   text. stone-950 stays near black for overlays. The felt and ivory tiles are
+   objects, so they keep their colors. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --player-lift: 30%;
+  --color-white: #1c1a18;
+  --color-stone-50: #222020;
+  --color-stone-100: #141312;
+  --color-stone-200: #2e2b28;
+  --color-stone-300: #4a4540;
+  --color-stone-400: #6f6962;
+  --color-stone-500: #938b81;
+  --color-stone-600: #aaa398;
+  --color-stone-700: #c9c2b6;
+  --color-stone-800: #ddd6ca;
+  --color-stone-900: #efe9de;
+  --color-stone-950: #000000;
+  --color-red-50: #3a1e1b;
+  --color-up: #4cc38a;
+  --color-down: #f0894a;
+  --color-danger: #e5484d;
+  --color-tile-edge: #b9ae95;
+}

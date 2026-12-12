@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { gameApi } from '../api/client'
-import { formatSigned, scoreColor } from '../lib/format'
+import { formatSigned, playerColor, scoreColor } from '../lib/format'
 
 /** Per-player win rate, best and worst hand for this session, for the sidebar. */
 export function SessionStats({ onShowAll }: { onShowAll: () => void }) {
@@ -32,7 +32,7 @@ export function SessionStats({ onShowAll }: { onShowAll: () => void }) {
             <tr key={s.id} className={`border-t border-stone-900/[0.05] ${s.removed ? 'text-stone-400' : ''}`}>
               <th scope="row" className="h-9 pl-4 text-left font-medium text-stone-800">
                 <span className="inline-flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color }} aria-hidden="true" />
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: playerColor(s.color) }} aria-hidden="true" />
                   {s.name}
                 </span>
               </th>

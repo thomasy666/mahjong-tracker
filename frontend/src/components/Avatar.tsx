@@ -20,8 +20,8 @@ export function Avatar({ name, color, avatarPath, size = 'md', muted = false }: 
       aria-hidden="true"
       className={`${base} inline-flex items-center justify-center font-semibold`}
       style={{
-        backgroundColor: `color-mix(in srgb, ${color} 16%, white)`,
-        color: `color-mix(in srgb, ${color} 80%, black)`,
+        backgroundColor: `color-mix(in srgb, ${color} 18%, var(--color-white))`,
+        color: `color-mix(in srgb, ${color} 75%, var(--color-stone-900))`,
       }}
     >
       {Array.from(name)[0]?.toUpperCase()}

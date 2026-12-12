@@ -58,18 +58,19 @@ export function RoundHistory() {
   return (
     <div>
       {latest && (
-        <div className="flex justify-end items-center mb-4">
+        <div className="flex justify-between items-center gap-3 mb-3">
+          <span className="text-sm text-stone-500">{t('roundCount', { count: rounds.length })}</span>
           <button
             onClick={() => setShowAdminModal(true)}
             disabled={deleteMutation.isPending}
-            className={btn.secondary}
+            className={`${btn.secondary} h-8 px-3`}
           >
             <Undo2 size={16} strokeWidth={1.5} aria-hidden="true" />{t('undoLast')}
           </button>
         </div>
       )}
 
-      <InlineFeedback message={error} tone="error" />
+      {error && <InlineFeedback message={error} tone="error" />}
 
       {!rounds?.length ? (
         <div className="text-center text-stone-500 py-8">{t('noRounds')}</div>

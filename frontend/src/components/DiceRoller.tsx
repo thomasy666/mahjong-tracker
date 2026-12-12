@@ -19,7 +19,7 @@ const HALF = CUBE / 2
 function Pip({ row, col, red, big }: { row: number; col: number; red?: boolean; big?: boolean }) {
   return (
     <div
-      className={`rounded-full ${red ? 'bg-[#b91c1c]' : 'bg-stone-800'}`}
+      className={`rounded-full ${red ? 'bg-[#b91c1c]' : 'bg-[#292524]'}`}
       style={{
         gridRow: row,
         gridColumn: col,

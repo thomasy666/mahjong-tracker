@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { gameApi } from '../api/client'
-import { formatSigned, scoreColor } from '../lib/format'
+import { formatSigned, playerColor, scoreColor } from '../lib/format'
+import { ScoreChart } from './ScoreChart'
 
 export function Statistics() {
   const { t } = useTranslation()
@@ -15,7 +16,9 @@ export function Statistics() {
   if (!stats.length) return <p className="p-4 text-stone-400">{t('noStatistics')}</p>
 
   return (
-    <div className="overflow-x-auto">
+    <div className="space-y-6">
+      <ScoreChart className="h-64" />
+      <div className="overflow-x-auto">
       <table className="w-full text-sm tabular-nums">
         <thead>
           <tr className="border-b border-stone-900/10 text-left text-stone-500">
@@ -32,7 +35,7 @@ export function Statistics() {
             <tr key={s.id} className={`border-b border-stone-100 ${s.removed ? 'text-stone-400' : ''}`}>
               <td className="p-2 font-medium">
                 <span className="inline-flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} aria-hidden="true" />
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: playerColor(s.color) }} aria-hidden="true" />
                   {s.name}
                 </span>
               </td>
@@ -45,6 +48,7 @@ export function Statistics() {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

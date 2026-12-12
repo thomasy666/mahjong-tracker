@@ -9,12 +9,15 @@ import { adminErrorMessage, getErrorMessage } from '../api/errors'
 import { invalidateGameData } from '../lib/queries'
 import { btn, inputClass } from '../lib/buttons'
 import { KeyRound, RotateCcw } from 'lucide-react'
+import { Segmented } from './Segmented'
+import { useTheme, type ThemePref } from '../lib/theme'
 
 const MIN_CODE_LENGTH = 4
 
 export function SettingsContent({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const [theme, setTheme] = useTheme()
   const [showResetModal, setShowResetModal] = useState(false)
   const [showChangeCodeModal, setShowChangeCodeModal] = useState(false)
   const [oldCode, setOldCode] = useState('')
@@ -57,9 +60,22 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
 
   return (
     <>
+      <h3 className="text-sm font-medium text-stone-500 mb-2">{t('preferences')}</h3>
+      <div className="flex items-center justify-between h-10">
+        <span className="text-sm text-stone-700">{t('theme')}</span>
+        <Segmented<ThemePref>
+          label={t('theme')}
+          value={theme}
+          onChange={setTheme}
+          options={[
+            { value: 'system', label: t('themeSystem') },
+            { value: 'light', label: t('themeLight') },
+            { value: 'dark', label: t('themeDark') },
+          ]}
+        />
+      </div>
       {/* Language (primary home for the toggle on mobile) */}
-      <h3 className="text-sm font-medium text-stone-500 mb-3">{t('settings')}</h3>
-      <div className="flex items-center justify-between h-10 mb-2">
+      <div className="flex items-center justify-between h-10">
         <span className="text-sm text-stone-700">{t('language')}</span>
         <button
           onClick={() => {
@@ -67,13 +83,14 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
             i18n.changeLanguage(newLang)
             localStorage.setItem('lang', newLang)
           }}
-          className={`${btn.secondary} h-8 px-3`}
+          className={`${btn.secondary} h-7 px-2.5 text-xs`}
           aria-label={t('language')}
         >
           {i18n.language === 'en' ? '中文' : 'EN'}
         </button>
       </div>
 
+      <h3 className="text-sm font-medium text-stone-500 mt-6 mb-2">{t('admin')}</h3>
       <div className="space-y-1 -mx-3">
         <button
           onClick={() => { setShowResetModal(true); setResetError(null) }}

@@ -195,19 +195,25 @@ export function PlayerManager() {
       </ul>
 
       <form onSubmit={handleAdd} className="flex gap-2">
-        <input
-          type="text"
-          value={newName}
-          onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
-          placeholder={t('newPlayer')}
-          aria-label={t('newPlayer')}
-          maxLength={100}
-          className={`${inputClass} flex-1`}
-        />
-        <label className="relative overflow-hidden w-10 h-10 rounded-lg cursor-pointer border border-stone-900/10 shrink-0" style={{ backgroundColor: newColor }} title={t('color')}>
-          <span className="sr-only">{t('color')}</span>
-          <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer" />
-        </label>
+        <div className="relative flex-1">
+          <label
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full overflow-hidden cursor-pointer border border-stone-900/10"
+            style={{ backgroundColor: newColor }}
+            title={t('color')}
+          >
+            <span className="sr-only">{t('color')}</span>
+            <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer" />
+          </label>
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
+            placeholder={t('newPlayer')}
+            aria-label={t('newPlayer')}
+            maxLength={100}
+            className={`${inputClass} pl-10`}
+          />
+        </div>
         <button type="submit" disabled={!newName.trim() || addMutation.isPending} className={btn.primary}>
           {t('add')}
         </button>

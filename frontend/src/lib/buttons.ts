@@ -5,7 +5,7 @@ const base =
 export const btn = {
   primary: `${base} bg-stone-900 text-white hover:bg-stone-700`,
   secondary: `${base} bg-white text-stone-800 border border-stone-900/10 hover:bg-stone-100`,
-  danger: `${base} bg-danger text-white hover:bg-red-700`,
+  danger: `${base} bg-danger text-[#fff] hover:opacity-90`,
   ghost:
     'inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-md text-sm text-stone-500 transition-colors duration-150 hover:bg-stone-100 hover:text-stone-900 disabled:opacity-40',
 }
