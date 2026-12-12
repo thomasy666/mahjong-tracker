@@ -28,7 +28,8 @@ export function SessionManager({ onSwitched }: { onSwitched?: () => void }) {
   const { data: sessions = [] } = useQuery({ queryKey: ['sessions'], queryFn: sessionsApi.list })
 
   const { data: players = [] } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
-  const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: peopleApi.list })
+  const { data: everyone = [] } = useQuery({ queryKey: ['people'], queryFn: peopleApi.list })
+  const people = everyone.filter((p) => !p.deleted)
   const playing = chosen ?? players.map((p) => p.person_id)
   const togglePerson = (id: number) =>
     setChosen(playing.includes(id) ? playing.filter((p) => p !== id) : [...playing, id])

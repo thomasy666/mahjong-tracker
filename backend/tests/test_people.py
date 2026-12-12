@@ -57,11 +57,11 @@ def test_returning_player_gets_their_score_back(client):
 def test_name_and_photo_change_everywhere(client):
     ben, _ = _night(client)
     first = client.get("/api/sessions/active").json()["id"]
-    photo = client.post(f"/api/players/{ben['id']}/avatar", files={"file": ("a.png", PNG, "image/png")}).json()["avatar_path"]
+    photo = client.post(f"/api/people/{ben['person_id']}/avatar", files={"file": ("a.png", PNG, "image/png")}).json()["avatar_path"]
     client.post("/api/sessions", json={"name": "Night 2", "person_ids": [ben["person_id"]]})
     seat = client.get("/api/players").json()[0]
     assert seat["avatar_path"] == photo
-    client.patch(f"/api/players/{seat['id']}", json={"name": "Mama"})
+    client.patch(f"/api/people/{seat['person_id']}", json={"name": "Mama"})
 
     # Deleting a session keeps a photo that is still used.
     client.post(f"/api/sessions/{first}/load")
@@ -70,17 +70,48 @@ def test_name_and_photo_change_everywhere(client):
     assert (Path(AVATARS_DIR) / photo).exists()
 
 
-def test_only_people_without_rounds_can_be_forgotten(client):
+def test_deleting_someone_without_rounds_is_final(client):
+    typo, _ = _night(client, names=("Bne", "Ann"))
+    assert client.delete(f"/api/people/{typo['person_id']}").json()["can_restore"] is False
+    assert set(_people(client)) == {"Ann"}
+    assert [p["name"] for p in client.get("/api/players").json()] == ["Ann"]
+
+
+def test_deleting_someone_with_rounds_hides_them_until_restored(client):
     ben, ann = _night(client)
     _record(client, ben, ann)
-    typo = client.post("/api/players", json={"name": "Bne"}).json()
-    url = f"/api/people/{typo['person_id']}"
-    assert client.delete(url).status_code == 409  # still playing
-    client.delete(f"/api/players/{typo['id']}")
-    assert client.delete(url).status_code == 200
-    client.post("/api/sessions", json={"name": "Night 2"})
-    assert client.delete(f"/api/people/{ben['person_id']}").status_code == 409
-    assert set(_people(client)) == {"Ben", "Ann"}
+    url = f"/api/people/{ben['person_id']}"
+    assert client.delete(url).status_code == 401
+    assert client.delete(url, headers=ADMIN).json()["can_restore"] is True
+
+    assert [p["name"] for p in client.get("/api/players").json()] == ["Ann"]
+    assert [p["name"] for p in client.get("/api/game/all-time").json()["people"]] == ["Ann"]
+    assert {s["player_name"] for s in client.get("/api/rounds").json()[0]["scores"]} == {"Ben", "Ann"}
+    assert _people(client)["Ben"]["deleted"] is True
+    assert client.patch(url, json={"name": "X"}).status_code == 404
+    body = {"name": "Night 2", "person_ids": [ben["person_id"]]}
+    assert client.post("/api/sessions", json=body).status_code == 400
+
+    assert client.post(f"{url}/restore").json()["deleted"] is False
+    assert len(client.get("/api/game/all-time").json()["people"]) == 2
+
+
+def test_typing_a_deleted_name_brings_the_person_back(client):
+    ben, ann = _night(client)
+    _record(client, ben, ann)
+    client.delete(f"/api/people/{ben['person_id']}", headers=ADMIN)
+    back = client.post("/api/players", json={"name": "ben"}).json()
+    assert (back["person_id"], back["score"]) == (ben["person_id"], 5)
+    assert _people(client)["Ben"]["deleted"] is False
+
+
+def test_removing_a_photo(client):
+    ben, _ = _night(client)
+    url = f"/api/people/{ben['person_id']}/avatar"
+    photo = client.post(url, files={"file": ("a.png", PNG, "image/png")}).json()["avatar_path"]
+    assert client.delete(url).json()["avatar_path"] is None
+    assert client.get("/api/players").json()[0]["avatar_path"] is None
+    assert not (Path(AVATARS_DIR) / photo).exists()
 
 
 def test_older_databases_are_linked_by_name(client, db_session):

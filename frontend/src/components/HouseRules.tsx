@@ -5,6 +5,7 @@ import { Plus, X } from 'lucide-react'
 import { rulesApi, type HandRule, type HouseRules as Rules } from '../api/client'
 import { getErrorMessage } from '../api/errors'
 import { btn, inputClass } from '../lib/buttons'
+import { RULE_PRESETS, sameRules } from '../lib/rulePresets'
 import { handName, useRules } from '../lib/rules'
 import { Segmented } from './Segmented'
 
@@ -47,6 +48,28 @@ export function HouseRules() {
 
   return (
     <div>
+      <div role="group" aria-label={t('presets')} className="mb-4">
+        <p className="mb-2 text-sm text-stone-700">{t('presets')}</p>
+        <div className="flex flex-wrap gap-2">
+          {RULE_PRESETS.map((preset) => {
+            const isCurrent = sameRules(preset.rules, rules)
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={isCurrent}
+                onClick={() => change(preset.rules)}
+                className={`h-9 px-3 rounded-lg border text-sm transition-colors ${
+                  isCurrent ? 'bg-felt border-felt text-[#fff]' : 'bg-white border-stone-900/10 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                {t(`preset.${preset.id}`)}
+              </button>
+            )
+          })}
+        </div>
+        <p className="mt-2 text-xs text-stone-500">{t('presetsHint')}</p>
+      </div>
       <NumberRow label={t('basicWin')} value={rules.base} onChange={(base) => change({ base })} />
       <NumberRow label={t('selfDrawnBonus')} value={rules.self_drawn} onChange={(self_drawn) => change({ self_drawn })} />
 
@@ -70,15 +93,24 @@ export function HouseRules() {
                 type="button"
                 aria-pressed={hand.doubles}
                 aria-label={t('doublesFor', { name })}
-                onClick={() => changeHand(hand.id, { doubles: !hand.doubles, points: hand.points || 1 })}
+                onClick={() => changeHand(hand.id, { doubles: !hand.doubles, points: 1 })}
                 className={`shrink-0 w-9 h-9 rounded-lg border text-sm font-medium tabular-nums transition-colors ${
                   hand.doubles ? 'bg-felt border-felt text-[#fff]' : 'bg-white border-stone-900/10 text-stone-500 hover:bg-stone-100'
                 }`}
               >
-                ×2
+                ×
               </button>
               {hand.doubles
-                ? <span className="w-16 shrink-0 text-right text-xs text-stone-500">{t('doublesWin')}</span>
+                ? (
+                  <select
+                    value={Math.max(hand.points, 1)}
+                    onChange={(e) => changeHand(hand.id, { points: Number(e.target.value) })}
+                    aria-label={name}
+                    className={`${inputClass} !w-16 !h-9 !px-2 shrink-0 tabular-nums`}
+                  >
+                    {[...new Set([1, 2, 3, Math.max(hand.points, 1)])].map((n) => <option key={n} value={n}>×{2 ** n}</option>)}
+                  </select>
+                )
                 : <PointsInput label={name} value={hand.points} onChange={(points) => changeHand(hand.id, { points })} />}
               <button
                 type="button"
@@ -108,7 +140,7 @@ export function HouseRules() {
         </li>
       </ul>
 
-      {rules.hands.some((h) => h.doubles) && (
+      {rules.hands.some((h) => h.doubles) && rules.hands.some((h) => !h.doubles) && (
         <div role="group" aria-label={t('neverDoubled')} className="py-2">
           <p className="mb-2 text-sm text-stone-700">{t('neverDoubled')}</p>
           <div className="flex flex-wrap gap-2">

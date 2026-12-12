@@ -19,6 +19,10 @@ describe('handPoints', () => {
     expect(handPoints(testRules, { kongWin: 1 }, false)).toBe(2)
     expect(handPoints(testRules, { kongWin: 1, kong: 1, flush: 1, flower: 2 }, true)).toBe(12)
   })
+  it('multiplies by four when a hand doubles twice', () => {
+    const hands = testRules.hands.map((h) => (h.id === 'flush' ? { ...h, doubles: true, points: 2 } : h))
+    expect(handPoints({ ...testRules, hands }, { flush: 1, kongWin: 1 }, false)).toBe(8)
+  })
   it('applies the self-drawn bonus and the limit', () => {
     expect(handPoints({ ...testRules, self_drawn: 2 }, {}, true)).toBe(3)
     expect(handPoints({ ...testRules, max_points: 5 }, { flush: 1, flower: 4 }, true)).toBe(5)

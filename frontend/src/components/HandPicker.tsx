@@ -1,7 +1,7 @@
 import { Minus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { HandRule } from '../api/client'
-import type { HandCounts } from '../lib/round'
+import { multiplier, type HandCounts } from '../lib/round'
 import { handName } from '../lib/rules'
 
 interface HandPickerProps {
@@ -45,7 +45,7 @@ export function HandPicker({ hands, counts, onChange }: HandPickerProps) {
               {name}
               {hand.repeats && count > 0 && <span className="tabular-nums">{hand.doubles ? `(${count})` : `×${count}`}</span>}
               <span className={`tabular-nums font-normal ${count > 0 ? 'text-[#fff]/80' : 'text-stone-500'}`}>
-                {hand.doubles ? `×${2 ** Math.max(count, 1)}` : `+${hand.points * Math.max(count, 1)}`}
+                {hand.doubles ? `×${multiplier(hand, Math.max(count, 1))}` : `+${hand.points * Math.max(count, 1)}`}
               </span>
             </button>
           </div>

@@ -20,6 +20,9 @@ class Person(Base):
     color = Column(String(7), nullable=False, default="#808080")
     avatar_path = Column(Text, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
+    # Set when someone with rounds is deleted: gone from every list and the
+    # all-time statistics, but past rounds keep their name and can bring them back.
+    deleted_at = Column(DateTime, nullable=True)
 
 class Player(Base):
     """One person's seat in one session."""

@@ -73,6 +73,7 @@ def get_all_time_statistics(db: Session = Depends(get_db)):
         )
         .join(models.Player, models.Player.person_id == models.Person.id)
         .join(models.RoundScore, models.RoundScore.player_id == models.Player.id)
+        .filter(models.Person.deleted_at.is_(None))
         .group_by(models.Person.id).all()
     )
     people = [
@@ -85,6 +86,7 @@ def get_all_time_statistics(db: Session = Depends(get_db)):
     people.sort(key=lambda p: (-p.total, p.name))
 
     person_of = dict(db.query(models.Player.id, models.Player.person_id))
+    shown = {p.id for p in people}
     names = dict(db.query(models.Session.id, models.Session.name))
     numbers: Counter[int | None] = Counter()
     tracked = []
@@ -94,7 +96,7 @@ def get_all_time_statistics(db: Session = Depends(get_db)):
         numbers[session_id] += 1
         mapped = [
             {**e, "player": person_of[e["player"]], "source": person_of.get(e["source"], "all")}
-            for e in events or [] if e["player"] in person_of
+            for e in events or [] if person_of.get(e["player"]) in shown
         ]
         if mapped:
             tracked.append(schemas.AllTimeRound(

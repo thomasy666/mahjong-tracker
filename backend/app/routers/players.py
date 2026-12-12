@@ -1,15 +1,14 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
-from ..avatars import MAX_AVATAR_BYTES, detect_image_extension, save_avatar
 from ..context import (
     context_players, get_active_session_id, has_history, player_aggregates, player_total,
 )
 from ..database import get_db
-from ..people import delete_unused_avatars, find_by_name, seat, update_person
+from ..people import delete_unused_avatars, find_by_name, seat
 from ..security import check_admin_code, header_code
 
 router = APIRouter(prefix="/api/players", tags=["players"])
@@ -49,7 +48,7 @@ def create_player(player: schemas.PlayerCreate, db: Session = Depends(get_db)):
     session_id = get_active_session_id(db)
     if player.person_id is not None:
         person = db.get(models.Person, player.person_id)
-        if not person:
+        if not person or person.deleted_at:
             raise HTTPException(404, "Person not found")
     else:
         person = find_by_name(db, player.name)
@@ -61,16 +60,6 @@ def create_player(player: schemas.PlayerCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(db_player)
     return _to_schema(db_player, player_total(db, db_player.id, session_id))
-
-
-@router.patch("/{player_id}", response_model=schemas.Player)
-def update_player(player_id: int, update: schemas.PlayerUpdate, db: Session = Depends(get_db)):
-    player = _get_context_player(db, player_id)
-    changes = update.model_dump(exclude_none=True)
-    if changes:
-        update_person(db, db.get(models.Person, player.person_id), **changes)
-    db.refresh(player)
-    return _to_schema(player, player_total(db, player.id, player.session_id))
 
 
 @router.get("/{player_id}/locked")
@@ -102,19 +91,3 @@ def delete_player(
     db.commit()
     delete_unused_avatars(db, [avatar])
     return {"ok": True, "removed": False}
-
-
-@router.post("/{player_id}/avatar")
-async def upload_avatar(player_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
-    player = _get_context_player(db, player_id)
-
-    content = await file.read(MAX_AVATAR_BYTES + 1)
-    if len(content) > MAX_AVATAR_BYTES:
-        raise HTTPException(413, "Image is too large (max 5 MB)")
-    ext = detect_image_extension(content)
-    if ext is None:
-        raise HTTPException(400, "Unsupported image type (use PNG, JPEG, GIF or WebP)")
-
-    filename = save_avatar(content, ext)
-    update_person(db, db.get(models.Person, player.person_id), avatar_path=filename)
-    return {"ok": True, "avatar_path": filename}

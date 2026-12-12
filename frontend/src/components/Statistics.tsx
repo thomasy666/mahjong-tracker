@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { gameApi, roundsApi, type Statistic } from '../api/client'
 import { formatSigned, playerColor, scoreColor } from '../lib/format'
+import { AskStats } from './AskStats'
 import { HandStats } from './HandStats'
 import { ScoreChart } from './ScoreChart'
 import { Segmented } from './Segmented'
@@ -14,6 +15,7 @@ export function Statistics() {
   const [scope, setScope] = useState<Scope>('session')
   return (
     <div className="space-y-6">
+      <AskStats />
       <Segmented<Scope>
         label={t('statisticsFor')}
         value={scope}

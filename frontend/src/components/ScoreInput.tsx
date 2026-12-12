@@ -1,19 +1,20 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { playersApi, roundsApi, sessionsApi } from '../api/client'
+import { playersApi, roundsApi, sessionsApi, type WinGuess } from '../api/client'
 import { AdminModal } from './AdminModal'
 import { InlineFeedback } from './InlineFeedback'
 import { getErrorMessage } from '../api/errors'
 import { invalidateGameData } from '../lib/queries'
 import { btn, inputClass } from '../lib/buttons'
 import { formatSigned, scoreColor } from '../lib/format'
-import { Avatar } from './Avatar'
+import { PhotoButton } from './PhotoButton'
 import { RankTile } from './RankTile'
 import { DiceButton } from './DiceRoller'
 import { Segmented } from './Segmented'
 import { UndoToast } from './UndoToast'
 import { HandPicker } from './HandPicker'
+import { SayWin } from './SayWin'
 import { RoundEvents } from './RoundEvents'
 import { handPoints, playRound, type HandCounts, type RoundEvent, type Source } from '../lib/round'
 import { readDrafts, writeDrafts, type Drafts } from '../lib/draftRound'
@@ -208,6 +209,16 @@ export function ScoreInput() {
     setScore(id, raw.startsWith('-') ? raw.slice(1) : `-${raw}`)
   }
 
+  // A spoken win only fills in the buttons; it still has to be checked and recorded.
+  const fillIn = (guess: WinGuess) => {
+    if (soFar.out.includes(guess.player)) {
+      setError(t('alreadyOut', { name: players?.find((p) => p.id === guess.player)?.name }))
+      return
+    }
+    const payer = typeof guess.source === 'number' && soFar.out.includes(guess.source) ? null : guess.source
+    update({ ...EMPTY, player: guess.player, source: payer, hands: guess.hands })
+  }
+
   // Switching to typing by hand starts from what the round's wins came to.
   const changeMode = (next: typeof mode) => {
     const scores = Object.fromEntries([...soFar.deltas].filter(([, d]) => d !== 0).map(([id, d]) => [id, String(d)]))
@@ -299,7 +310,7 @@ export function ScoreInput() {
             <div key={p.id} className="bg-white p-4">
               <div className="flex items-center gap-2 min-w-0">
                 <RankTile rank={ranks.get(p.id) ?? 0} />
-                <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" />
+                <PhotoButton name={p.name} color={p.color} avatarPath={p.avatar_path} />
                 <label htmlFor={`score-${p.id}`} className="truncate text-sm font-medium text-stone-800">{p.name}</label>
               </div>
               <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2 font-medium tabular-nums leading-none">
@@ -360,7 +371,7 @@ export function ScoreInput() {
       )}
 
       {/* Built up step by step: who paid, then what was in the hand. */}
-      {mode === 'win' && entry.kind === 'win' && player !== null && source !== null && rules && (
+      {mode === 'win' && entry.kind === 'win' && player !== null && source !== null && !!rules?.hands.length && (
         <div className="px-4 py-3 border-t border-stone-900/[0.08]">
           <HandPicker hands={rules.hands} counts={entry.hands} onChange={(hands) => update({ hands, points: null })} />
         </div>
@@ -378,6 +389,7 @@ export function ScoreInput() {
                     {t('extraPayment')}
                   </button>
                 )}
+                {canRecord && !entering && !roundOver && <SayWin onUnderstood={fillIn} />}
               </>
             ) : (
               <>

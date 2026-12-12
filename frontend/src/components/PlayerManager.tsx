@@ -1,133 +1,67 @@
-import { useState, useRef } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { peopleApi, playersApi, type Player } from '../api/client'
+import { peopleApi, playersApi, type Person, type Player } from '../api/client'
 import { AdminModal } from './AdminModal'
 import { ConfirmModal } from './ConfirmModal'
 import { InlineFeedback } from './InlineFeedback'
 import { Avatar } from './Avatar'
+import { PersonEditor } from './PersonEditor'
 import { getErrorMessage } from '../api/errors'
 import { invalidateGameData } from '../lib/queries'
 import { btn, inputClass } from '../lib/buttons'
-import { Check, X } from 'lucide-react'
+import { PALETTE } from '../lib/palette'
 
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024
-// Player identity colors: deep enough for a white initial on top.
-const PALETTE = ['#b91c1c', '#c2410c', '#a16207', '#15803d', '#0f766e', '#1d4ed8', '#4338ca', '#7e22ce', '#be185d', '#57534e']
+/** Leaving the session: plain confirm when they have no rounds in it, admin code when they do. */
+type PendingLeave = { player: Player; locked: boolean } | null
 
-/** Removal of a player: plain confirm when they have no rounds, admin code when they do. */
-type PendingDelete = { player: Player; locked: boolean } | null
+const heading = 'mb-2 text-sm font-medium text-stone-500'
 
 export function PlayerManager() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
-  const { data: people } = useQuery({ queryKey: ['people'], queryFn: peopleApi.list })
-  const [pickedColor, setPickedColor] = useState<string | null>(null)
-  // Suggest a color nobody has yet, so lines on the chart stay apart.
-  const newColor = pickedColor ?? PALETTE.find((c) => !people?.some((p) => p.color === c)) ?? PALETTE[0]
-  const others = people?.filter((p) => !p.playing) ?? []
+  const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: peopleApi.list })
   const [newName, setNewName] = useState('')
+  const [pickedColor, setPickedColor] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)
-  const [editName, setEditName] = useState('')
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
+  const [pendingLeave, setPendingLeave] = useState<PendingLeave>(null)
   const [error, setError] = useState<string | null>(null)
-  const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({})
-  // Color pickers fire continuously while dragging: preview locally, save once settled.
-  const [colorDrafts, setColorDrafts] = useState<Record<number, string>>({})
-  const colorTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({})
+
+  const others = people.filter((p) => !p.playing && !p.deleted)
+  const deleted = people.filter((p) => p.deleted)
+  const editing = people.find((p) => p.id === editingId && !p.deleted)
+  // Suggest a color nobody has yet, so lines on the chart stay apart.
+  const newColor = pickedColor ?? PALETTE.find((c) => !people.some((p) => p.color === c)) ?? PALETTE[0]
 
   const onSuccess = () => { invalidateGameData(queryClient); setError(null) }
+  const onError = (err: unknown) => setError(getErrorMessage(err, t('saveError')))
 
   const addMutation = useMutation({
     mutationFn: () => playersApi.create(newName.trim(), newColor),
-    onSuccess: () => {
-      onSuccess()
-      setNewName('')
-      setPickedColor(null)
-    },
-    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
+    onSuccess: () => { onSuccess(); setNewName(''); setPickedColor(null) },
+    onError,
   })
-
-  const joinMutation = useMutation({
-    mutationFn: playersApi.join,
-    onSuccess,
-    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
-  })
-
-  const forgetMutation = useMutation({
-    mutationFn: peopleApi.delete,
-    onSuccess,
-    onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
-  })
-
-  const deleteMutation = useMutation({
+  const joinMutation = useMutation({ mutationFn: playersApi.join, onSuccess, onError })
+  const restoreMutation = useMutation({ mutationFn: peopleApi.restore, onSuccess, onError })
+  const leaveMutation = useMutation({
     mutationFn: ({ id, code }: { id: number; code?: string }) => playersApi.delete(id, code),
     onSuccess,
-    onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
+    onError,
   })
 
-  const updateMutation = useMutation({
-    mutationFn: ({ id, ...data }: { id: number; name?: string; color?: string }) => playersApi.update(id, data),
-    onSuccess: () => { onSuccess(); setEditingId(null) },
-    onError: (err) => setError(getErrorMessage(err, t('saveError'))),
-  })
-
-  const avatarMutation = useMutation({
-    mutationFn: ({ id, file }: { id: number; file: File }) => playersApi.uploadAvatar(id, file),
-    onSuccess,
-    onError: (err) => setError(getErrorMessage(err, t('uploadError'))),
-  })
-
-  const requestDelete = async (player: Player) => {
+  const requestLeave = async (player: Player) => {
     try {
-      setPendingDelete({ player, locked: await playersApi.isLocked(player.id) })
+      setPendingLeave({ player, locked: await playersApi.isLocked(player.id) })
     } catch (err) {
-      setError(getErrorMessage(err, t('deleteError')))
+      onError(err)
     }
   }
 
-  const confirmDelete = (code?: string) => {
-    if (!pendingDelete) return
-    deleteMutation.mutate({ id: pendingDelete.player.id, code })
-    setPendingDelete(null)
-  }
-
-  const changeColor = (id: number, color: string) => {
-    setColorDrafts((d) => ({ ...d, [id]: color }))
-    clearTimeout(colorTimers.current[id])
-    colorTimers.current[id] = setTimeout(() => {
-      updateMutation.mutate(
-        { id, color },
-        {
-          onSettled: () => setColorDrafts((d) => {
-            const next = { ...d }
-            delete next[id]
-            return next
-          }),
-        },
-      )
-    }, 400)
-  }
-
-  const saveEdit = (player: Player) => {
-    const name = editName.trim()
-    if (!name || name === player.name) {
-      setEditingId(null)
-      return
-    }
-    if (!updateMutation.isPending) updateMutation.mutate({ id: player.id, name })
-  }
-
-  const handleFileChange = (id: number, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = '' // allow re-selecting the same file later
-    if (!file) return
-    if (file.size > MAX_AVATAR_BYTES) {
-      setError(t('avatarTooLarge'))
-      return
-    }
-    avatarMutation.mutate({ id, file })
+  const confirmLeave = (code?: string) => {
+    if (!pendingLeave) return
+    leaveMutation.mutate({ id: pendingLeave.player.id, code })
+    setPendingLeave(null)
   }
 
   const handleAdd = (e: React.FormEvent) => {
@@ -135,91 +69,41 @@ export function PlayerManager() {
     if (newName.trim() && !addMutation.isPending) addMutation.mutate()
   }
 
+  const editButton = (id: number, person: Pick<Person, 'name' | 'color' | 'avatar_path'>, rounds?: number) => (
+    <button
+      type="button"
+      onClick={() => setEditingId(id)}
+      aria-label={`${t('editPerson')}: ${person.name}`}
+      className="flex flex-1 min-w-0 items-center gap-3 h-12 px-2 -ml-2 rounded-lg text-left hover:bg-stone-100 transition-colors"
+    >
+      <Avatar name={person.name} color={person.color} avatarPath={person.avatar_path} size="sm" />
+      <span className="truncate">{person.name}</span>
+      {rounds !== undefined && <span className="shrink-0 text-xs text-stone-500">{t('roundCount', { count: rounds })}</span>}
+    </button>
+  )
+
   return (
     <div>
-      {players?.length === 0 && <p className="mb-3 text-sm text-stone-400">{t('noPlayers')}</p>}
-
-      <h3 className="mb-2 text-sm font-medium text-stone-500">{t('playingNow')}</h3>
+      <h3 className={heading}>{t('playingNow')}</h3>
+      {players?.length === 0 && <p className="mb-6 text-sm text-stone-500">{t('nobodyPlaying')}</p>}
       <ul className="mb-6">
         {players?.map((p) => (
-          <li key={p.id} className="flex items-center gap-3 h-12 rounded-lg px-2 -mx-2 hover:bg-stone-50 transition-colors">
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
-              className="hidden"
-              ref={(el) => { fileInputRefs.current[p.id] = el }}
-              onChange={(e) => handleFileChange(p.id, e)}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRefs.current[p.id]?.click()}
-              title={t(p.avatar_path ? 'clickToChangeAvatar' : 'clickToAddAvatar')}
-              aria-label={`${t(p.avatar_path ? 'clickToChangeAvatar' : 'clickToAddAvatar')}: ${p.name}`}
-              className="rounded-full hover:ring-2 ring-felt/40 transition-shadow"
-            >
-              <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" />
+          <li key={p.id} className="flex items-center gap-2">
+            {editButton(p.person_id, p)}
+            <button type="button" onClick={() => requestLeave(p)} aria-label={`${t('leave')}: ${p.name}`} className={btn.ghost}>
+              {t('leave')}
             </button>
-
-            {editingId === p.id ? (
-              <>
-                <input
-                  type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') saveEdit(p)
-                    if (e.key === 'Escape') { e.stopPropagation(); setEditingId(null) }
-                  }}
-                  aria-label={t('rename')}
-                  maxLength={100}
-                  className={`${inputClass} !h-8 text-sm flex-1`}
-                  autoFocus
-                />
-                <button onClick={() => saveEdit(p)} aria-label={t('save')} className={`${btn.ghost} text-up`}><Check size={16} strokeWidth={1.5} aria-hidden="true" /></button>
-                <button onClick={() => setEditingId(null)} aria-label={t('cancel')} className={btn.ghost}><X size={16} strokeWidth={1.5} aria-hidden="true" /></button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="flex-1 min-w-0 text-left truncate hover:text-felt"
-                  onClick={() => { setEditingId(p.id); setEditName(p.name) }}
-                  title={t('clickToRename')}
-                >
-                  {p.name}
-                </button>
-                <label className="relative overflow-hidden w-5 h-5 rounded-full cursor-pointer border border-stone-900/10 shrink-0" style={{ backgroundColor: colorDrafts[p.id] ?? p.color }} title={t('color')}>
-                  <span className="sr-only">{t('color')}: {p.name}</span>
-                  <input
-                    type="color"
-                    value={colorDrafts[p.id] ?? p.color}
-                    onChange={(e) => changeColor(p.id, e.target.value)}
-                    className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer"
-                  />
-                </label>
-                <button
-                  onClick={() => requestDelete(p)}
-                  aria-label={`${t('remove')}: ${p.name}`}
-                  className={`${btn.ghost} hover:text-danger`}
-                >
-                  <X size={16} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              </>
-            )}
           </li>
         ))}
       </ul>
 
       {others.length > 0 && (
         <>
-          <h3 className="mb-2 text-sm font-medium text-stone-500">{t('playedBefore')}</h3>
+          <h3 className={heading}>{t('playedBefore')}</h3>
           <ul className="mb-6">
             {others.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 h-12 px-2 -mx-2">
-                <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" />
-                <span className="flex-1 min-w-0 truncate">
-                  {p.name} <span className="ml-1 text-xs text-stone-500">{t('roundCount', { count: p.rounds })}</span>
-                </span>
+              <li key={p.id} className="flex items-center gap-2">
+                {editButton(p.id, p, p.rounds)}
                 <button
                   type="button"
                   onClick={() => joinMutation.mutate(p.id)}
@@ -229,24 +113,13 @@ export function PlayerManager() {
                 >
                   {t('add')}
                 </button>
-                {p.rounds === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => forgetMutation.mutate(p.id)}
-                    disabled={forgetMutation.isPending}
-                    aria-label={`${t('forgetPerson')}: ${p.name}`}
-                    className={`${btn.ghost} hover:text-danger`}
-                  >
-                    <X size={16} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                )}
               </li>
             ))}
           </ul>
         </>
       )}
 
-      <h3 className="mb-2 text-sm font-medium text-stone-500">{t('someoneNew')}</h3>
+      <h3 className={heading}>{t('someoneNew')}</h3>
       <form onSubmit={handleAdd} className="flex gap-2">
         <div className="relative flex-1">
           <label
@@ -274,22 +147,46 @@ export function PlayerManager() {
 
       <InlineFeedback message={error} tone="error" />
 
-      {pendingDelete && !pendingDelete.locked && (
+      {deleted.length > 0 && (
+        <details className="mt-4">
+          <summary className="text-sm text-stone-500 cursor-pointer">{t('deletedPeople', { count: deleted.length })}</summary>
+          <ul className="mt-2">
+            {deleted.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 h-12">
+                <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" muted />
+                <span className="flex-1 min-w-0 truncate text-stone-500">{p.name}</span>
+                <button
+                  type="button"
+                  onClick={() => restoreMutation.mutate(p.id)}
+                  disabled={restoreMutation.isPending}
+                  aria-label={`${t('bringBack')}: ${p.name}`}
+                  className={`${btn.secondary} !h-8 !px-3`}
+                >
+                  {t('bringBack')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {editing && <PersonEditor key={editing.id} person={editing} onClose={() => setEditingId(null)} />}
+      {pendingLeave && !pendingLeave.locked && (
         <ConfirmModal
-          title={t('removePlayer')}
-          message={t('confirmRemovePlayer', { name: pendingDelete.player.name })}
-          confirmLabel={t('remove')}
-          onConfirm={() => confirmDelete()}
-          onClose={() => setPendingDelete(null)}
+          title={t('leaveSession')}
+          message={t('confirmRemovePlayer', { name: pendingLeave.player.name })}
+          confirmLabel={t('leave')}
+          onConfirm={() => confirmLeave()}
+          onClose={() => setPendingLeave(null)}
         />
       )}
-      {pendingDelete?.locked && (
+      {pendingLeave?.locked && (
         <AdminModal
-          description={t('confirmRemovePlayerWithHistory', { name: pendingDelete.player.name })}
-          confirmLabel={t('remove')}
+          description={t('confirmRemovePlayerWithHistory', { name: pendingLeave.player.name })}
+          confirmLabel={t('leave')}
           danger
-          onVerified={confirmDelete}
-          onClose={() => setPendingDelete(null)}
+          onVerified={confirmLeave}
+          onClose={() => setPendingLeave(null)}
         />
       )}
     </div>

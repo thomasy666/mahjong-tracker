@@ -21,7 +21,7 @@ class PlayerCreate(BaseModel):
         return self
 
 
-class PlayerUpdate(BaseModel):
+class PersonUpdate(BaseModel):
     name: Name | None = None
     color: Color | None = None
 
@@ -46,6 +46,7 @@ class Person(BaseModel):
     rounds: int
     # In the current session.
     playing: bool
+    deleted: bool
 
 
 class Standing(BaseModel):
@@ -179,26 +180,35 @@ class HandRule(BaseModel):
     points: int = Field(ge=0, le=1000)
     # Can occur several times in one hand, adding the points each time.
     repeats: bool = False
-    # Doubles the win instead of adding points.
+    # Doubles the win instead of adding points; `points` is then how many times
+    # it doubles (0 and 1 both mean once, 2 means x4).
     doubles: bool = False
     # Added after doubling, so a doubled win does not double these points.
     never_doubled: bool = False
 
+    @model_validator(mode="after")
+    def _sensible_doubling(self):
+        if self.doubles and self.points > 10:
+            raise ValueError("Doubles at most 10 times")
+        return self
+
 
 def _default_hands() -> list[HandRule]:
+    """The family's own rules; also the first preset in the frontend's rulePresets.ts."""
     return [
         HandRule(id="triplets", points=1),
         HandRule(id="flush", points=3),
         HandRule(id="sevenPairs", points=3),
         HandRule(id="kong", points=1, repeats=True),
         HandRule(id="kongWin", points=0, doubles=True),
-        HandRule(id="flower", points=1, repeats=True, never_doubled=True),
+        HandRule(id="flower", name="花牌", points=1, repeats=True, never_doubled=True),
+        HandRule(id="singleWait", name="大吊车", points=1),
     ]
 
 
 class HouseRules(BaseModel):
     base: int = Field(default=1, ge=0, le=1000)
-    self_drawn: int = Field(default=0, ge=0, le=1000)
+    self_drawn: int = Field(default=1, ge=0, le=1000)
     # The most one win can be worth per paying player; None for no limit.
     max_points: int | None = Field(default=None, ge=1, le=100_000)
     pay_rule: Literal["discarder", "shared"] = "discarder"
@@ -210,3 +220,35 @@ class HouseRules(BaseModel):
         if len(set(ids)) != len(ids):
             raise ValueError("Hand ids must be unique")
         return self
+
+
+Language = Literal["en", "zh"]
+
+
+class AiStatus(BaseModel):
+    enabled: bool
+
+
+class AiText(BaseModel):
+    text: str
+
+
+class RecapRequest(BaseModel):
+    language: Language = "en"
+    # Write a new one even if nothing changed since the last.
+    again: bool = False
+
+
+class Question(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class SpokenWin(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class WinGuess(BaseModel):
+    """What was understood; None where it was not said."""
+    player: int
+    source: int | Literal["all"] | None
+    hands: dict[str, int]

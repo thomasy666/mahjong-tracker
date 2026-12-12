@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { RoundEvent } from '../lib/round'
+import type { HandCounts, RoundEvent, Source } from '../lib/round'
 
 const api = axios.create({ baseURL: '/api' })
 
@@ -55,12 +55,22 @@ export interface Person {
   rounds: number
   /** In the current session. */
   playing: boolean
+  deleted: boolean
 }
 
 export const peopleApi = {
   list: () => api.get<Person[]>('/people').then(r => r.data),
-  /** Only for people without rounds, e.g. a mistyped name. */
-  delete: (id: number) => api.delete(`/people/${id}`),
+  update: (id: number, data: { name: string; color: string }) =>
+    api.patch<Person>(`/people/${id}`, data).then(r => r.data),
+  uploadAvatar: (id: number, file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post<Person>(`/people/${id}/avatar`, formData).then(r => r.data)
+  },
+  removeAvatar: (id: number) => api.delete<Person>(`/people/${id}/avatar`).then(r => r.data),
+  /** Anyone with rounds needs the admin code, and can be restored. */
+  delete: (id: number, adminCode?: string) => api.delete(`/people/${id}`, adminHeaders(adminCode)),
+  restore: (id: number) => api.post<Person>(`/people/${id}/restore`).then(r => r.data),
 }
 
 export const playersApi = {
@@ -68,16 +78,9 @@ export const playersApi = {
   create: (name: string, color: string) => api.post<Player>('/players', { name, color }).then(r => r.data),
   /** Add someone who played before to the current session. */
   join: (personId: number) => api.post<Player>('/players', { person_id: personId }).then(r => r.data),
-  update: (id: number, data: { name?: string; color?: string }) =>
-    api.patch<Player>(`/players/${id}`, data).then(r => r.data),
   /** Players with history are hidden (not erased) and need the admin code. */
   delete: (id: number, adminCode?: string) => api.delete(`/players/${id}`, adminHeaders(adminCode)),
   isLocked: (id: number) => api.get<{ locked: boolean }>(`/players/${id}/locked`).then(r => r.data.locked),
-  uploadAvatar: (id: number, file: File) => {
-    const formData = new FormData()
-    formData.append('file', file)
-    return api.post(`/players/${id}/avatar`, formData).then(r => r.data)
-  },
 }
 
 export const roundsApi = {
@@ -130,7 +133,7 @@ export interface HandRule {
   points: number
   /** Can occur several times in one hand, e.g. flowers. */
   repeats: boolean
-  /** Doubles the win instead of adding points. */
+  /** Doubles the win instead of adding points; `points` is then how many times. */
   doubles: boolean
   /** Added after doubling, e.g. flowers. */
   never_doubled: boolean
@@ -148,6 +151,22 @@ export interface HouseRules {
 export const rulesApi = {
   get: () => api.get<HouseRules>('/rules').then(r => r.data),
   save: (rules: HouseRules) => api.put<HouseRules>('/rules', rules).then(r => r.data),
+}
+
+/** What the AI understood of a spoken win; null where it was not said. */
+export interface WinGuess {
+  player: number
+  source: Source | null
+  hands: HandCounts
+}
+
+export const aiApi = {
+  status: () => api.get<{ enabled: boolean }>('/ai/status').then(r => r.data),
+  /** Reuses the last recap until the scores change, unless asked for another. */
+  recap: (language: 'en' | 'zh', again: boolean) =>
+    api.post<{ text: string }>('/ai/recap', { language, again }).then(r => r.data.text),
+  ask: (question: string) => api.post<{ text: string }>('/ai/ask', { question }).then(r => r.data.text),
+  understandWin: (text: string) => api.post<WinGuess>('/ai/win', { text }).then(r => r.data),
 }
 
 export interface Session {

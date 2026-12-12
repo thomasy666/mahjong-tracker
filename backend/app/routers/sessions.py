@@ -72,7 +72,7 @@ def get_active_session(db: DBSession = Depends(get_db)):
 @router.post("", response_model=schemas.Session)
 def create_session(data: schemas.SessionCreate, db: DBSession = Depends(get_db)):
     person_ids = list(dict.fromkeys(data.person_ids))
-    people = {p.id: p for p in db.query(models.Person).filter(models.Person.id.in_(person_ids))}
+    people = {p.id: p for p in db.query(models.Person).filter(models.Person.id.in_(person_ids), models.Person.deleted_at.is_(None))}
     if len(people) != len(person_ids):
         raise HTTPException(400, "Person not found")
     session = models.Session(name=data.name, is_active=False)

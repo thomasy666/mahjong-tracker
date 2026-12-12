@@ -6,14 +6,15 @@ vi.mock('../api/client', async () => {
   const { testRules } = await import('./rules')
   return {
   playersApi: { list: vi.fn(), join: vi.fn() },
-  peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn() },
+  peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn(), update: vi.fn(), restore: vi.fn() },
   gameApi: { statistics: vi.fn(), standings: vi.fn(), allTime: vi.fn() },
+  aiApi: { status: vi.fn(() => Promise.resolve({ enabled: false })), recap: vi.fn(), ask: vi.fn(), understandWin: vi.fn() },
   rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
 }})
 
-import { gameApi, peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
+import { aiApi, gameApi, peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'
 import { ScoreInput } from '../components/ScoreInput'
 import { HouseRules } from '../components/HouseRules'
@@ -139,6 +140,19 @@ describe('house rules', () => {
     expect(sent.hands[0].points).toBe(2)
     expect(sent.hands.at(-1)).toMatchObject({ name: 'Dragon', points: 1 })
   })
+
+  it('starts from a ready-made set, saved only when asked', async () => {
+    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    const user = userEvent.setup()
+    renderWithProviders(<HouseRules />)
+    const sichuan = await screen.findByRole('button', { name: 'Sichuan, doubling' })
+    await user.click(sichuan)
+    expect(sichuan).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('combobox', { name: 'All one suit' })).toHaveDisplayValue('×4')
+    expect(rulesApi.save).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save rules' }))
+    await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].max_points).toBe(16))
+  })
 })
 
 describe('RoundEditor', () => {
@@ -166,9 +180,10 @@ describe('RoundEditor', () => {
 
 describe('people', () => {
   const people = [
-    ...players.map((p) => ({ ...p, id: p.person_id, rounds: 4, playing: true })),
-    { id: 20, name: 'Eve', color: '#000000', avatar_path: null, rounds: 9, playing: false },
-    { id: 21, name: 'Typo', color: '#000000', avatar_path: null, rounds: 0, playing: false },
+    ...players.map((p) => ({ ...p, id: p.person_id, rounds: 4, playing: true, deleted: false })),
+    { id: 20, name: 'Eve', color: '#000000', avatar_path: null, rounds: 9, playing: false, deleted: false },
+    { id: 21, name: 'Typo', color: '#000000', avatar_path: null, rounds: 0, playing: false, deleted: false },
+    { id: 22, name: 'Gone', color: '#000000', avatar_path: null, rounds: 3, playing: false, deleted: true },
   ]
   beforeEach(() => { vi.mocked(peopleApi.list).mockResolvedValue(people) })
 
@@ -184,14 +199,37 @@ describe('people', () => {
     await waitFor(() => expect(vi.mocked(sessionsApi.create).mock.calls[0][0]).toEqual({ name: 'Night 2', personIds: [11, 13, 14, 20] }))
   })
 
-  it('adds someone who played before, and only offers to forget people without rounds', async () => {
+  it('adds someone who played before, and brings back someone deleted', async () => {
     vi.mocked(playersApi.join).mockResolvedValue({} as never)
+    vi.mocked(peopleApi.restore).mockResolvedValue({} as never)
     const user = userEvent.setup()
     renderWithProviders(<PlayerManager />)
     await user.click(await screen.findByRole('button', { name: 'Add: Eve' }))
     expect(vi.mocked(playersApi.join).mock.calls[0][0]).toBe(20)
-    expect(screen.getByRole('button', { name: 'Remove for good: Typo' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove for good: Eve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add: Gone' })).toBeNull()
+    await user.click(screen.getByText('Deleted (1)'))
+    await user.click(screen.getByRole('button', { name: 'Bring back: Gone' }))
+    expect(vi.mocked(peopleApi.restore).mock.calls[0][0]).toBe(22)
+  })
+
+  it('edits a name and color, and needs the code to delete someone with rounds', async () => {
+    vi.mocked(peopleApi.update).mockResolvedValue({} as never)
+    vi.mocked(peopleApi.delete).mockResolvedValue({} as never)
+    const user = userEvent.setup()
+    renderWithProviders(<PlayerManager />)
+    await user.click(await screen.findByRole('button', { name: 'Edit person: Eve' }))
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'Evie')
+    await user.click(screen.getByRole('radio', { name: '#7e22ce' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(peopleApi.update).toHaveBeenCalledWith(20, { name: 'Evie', color: '#7e22ce' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Edit person: Eve' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Admin code'), '8888')
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(peopleApi.delete).toHaveBeenCalledWith(20, '8888'))
   })
 })
 
@@ -210,5 +248,43 @@ describe('statistics', () => {
     await user.click(screen.getByRole('radio', { name: 'All time' }))
     expect(await screen.findByText('+42')).toBeInTheDocument()
     expect(screen.getByText(/Night 2, Round 5/)).toBeInTheDocument()
+  })
+})
+
+describe('AI', () => {
+  beforeEach(() => { vi.mocked(aiApi.status).mockResolvedValue({ enabled: true }) })
+
+  it('fills in a spoken win, to be checked before recording', async () => {
+    vi.mocked(aiApi.understandWin).mockResolvedValue({ player: 2, source: 4, hands: { flush: 1, flower: 2 } })
+    const user = userEvent.setup()
+    renderWithProviders(<ScoreInput />)
+    await user.click(await screen.findByRole('button', { name: 'Say it' }))
+    await user.type(screen.getByRole('textbox', { name: 'Say it' }), 'Bob won off Dan, one suit, two flowers{Enter}')
+    expect(await screen.findByRole('button', { name: 'Winner: Bob' })).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'Points' })).toHaveValue(6)
+    expect(screen.queryByText('Bob won')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Record win' }))
+    expect(screen.getByText('Bob won')).toBeInTheDocument()
+
+    // The same winner again is refused, since they are already out.
+    await user.click(screen.getByRole('button', { name: 'Say it' }))
+    await user.type(screen.getByRole('textbox', { name: 'Say it' }), 'Bob again{Enter}')
+    expect(await screen.findByText('Bob already won this round')).toBeInTheDocument()
+    expect(roundsApi.create).not.toHaveBeenCalled()
+  })
+
+  it('answers questions and writes recaps', async () => {
+    vi.mocked(gameApi.statistics).mockResolvedValue([])
+    vi.mocked(aiApi.ask).mockResolvedValue('Mostly to Ben.')
+    vi.mocked(aiApi.recap).mockResolvedValue('What a night.')
+    const user = userEvent.setup()
+    renderWithProviders(<Statistics />)
+    await user.type(await screen.findByLabelText('Ask about the scores'), 'Who beats Ann?')
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByText('Mostly to Ben.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Write a recap of this session' }))
+    expect(await screen.findByText('What a night.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Write another one' }))
+    await waitFor(() => expect(aiApi.recap).toHaveBeenLastCalledWith('en', true))
   })
 })

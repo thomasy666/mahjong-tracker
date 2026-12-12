@@ -1,6 +1,6 @@
 import type { HouseRules } from '../api/client'
 
-/** Same as the server defaults. */
+/** A small, fixed set of rules, independent of the defaults. */
 export const testRules: HouseRules = {
   base: 1,
   self_drawn: 0,

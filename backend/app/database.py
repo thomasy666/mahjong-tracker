@@ -19,6 +19,7 @@ Base = declarative_base()
 # tables, so older databases get these added in place on startup.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "players": {"removed_at": "DATETIME", "person_id": "INTEGER"},
+    "people": {"deleted_at": "DATETIME"},
     "rounds": {"updated_at": "DATETIME", "events": "JSON"},
 }
 

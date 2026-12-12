@@ -103,11 +103,10 @@ def test_reset_drops_removed_players(client, db_session):
     assert client.get("/api/game/standings").json()[0]["name"] == "Bob"
 
 
-def test_cannot_edit_player_from_other_session(client):
+def test_cannot_remove_player_from_other_session(client):
     client.post("/api/sessions", json={"name": "S1"})
     a = client.post("/api/players", json={"name": "Alice"}).json()
     client.post("/api/sessions", json={"name": "S2"})
-    assert client.patch(f"/api/players/{a['id']}", json={"name": "X"}).status_code == 404
     assert client.delete(f"/api/players/{a['id']}").status_code == 404
 
 
@@ -116,7 +115,7 @@ def test_player_input_validation(client):
     assert client.post("/api/players", json={"name": "A", "color": "red"}).status_code == 422
     client.post("/api/players", json={"name": "A"})
     b = client.post("/api/players", json={"name": "B"}).json()
-    assert client.patch(f"/api/players/{b['id']}", json={"name": "A"}).status_code == 400
+    assert client.patch(f"/api/people/{b['person_id']}", json={"name": "A"}).status_code == 400
 
 
 # --- sessions ----------------------------------------------------------------
@@ -170,14 +169,14 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 def test_avatar_rejects_non_images(client):
     a = client.post("/api/players", json={"name": "A"}).json()
-    resp = client.post(f"/api/players/{a['id']}/avatar",
+    resp = client.post(f"/api/people/{a['person_id']}/avatar",
                        files={"file": ("x.html", b"<script>alert(1)</script>", "text/html")})
     assert resp.status_code == 400
 
 
 def test_avatar_extension_comes_from_content(client):
     a = client.post("/api/players", json={"name": "A"}).json()
-    resp = client.post(f"/api/players/{a['id']}/avatar", files={"file": ("evil.html", PNG, "text/html")})
+    resp = client.post(f"/api/people/{a['person_id']}/avatar", files={"file": ("evil.html", PNG, "text/html")})
     assert resp.status_code == 200
     assert resp.json()["avatar_path"].endswith(".png")
 
@@ -185,13 +184,13 @@ def test_avatar_extension_comes_from_content(client):
 def test_avatar_size_limit(client):
     a = client.post("/api/players", json={"name": "A"}).json()
     big = PNG + b"\x00" * (5 * 1024 * 1024)
-    assert client.post(f"/api/players/{a['id']}/avatar", files={"file": ("a.png", big, "image/png")}).status_code == 413
+    assert client.post(f"/api/people/{a['person_id']}/avatar", files={"file": ("a.png", big, "image/png")}).status_code == 413
 
 
 def test_replacing_avatar_deletes_old_file(client):
     import os
     from app.avatars import AVATARS_DIR
     a = client.post("/api/players", json={"name": "A"}).json()
-    first = client.post(f"/api/players/{a['id']}/avatar", files={"file": ("a.png", PNG, "image/png")}).json()
-    client.post(f"/api/players/{a['id']}/avatar", files={"file": ("b.png", PNG, "image/png")})
+    first = client.post(f"/api/people/{a['person_id']}/avatar", files={"file": ("a.png", PNG, "image/png")}).json()
+    client.post(f"/api/people/{a['person_id']}/avatar", files={"file": ("b.png", PNG, "image/png")})
     assert not os.path.exists(os.path.join(AVATARS_DIR, first["avatar_path"]))

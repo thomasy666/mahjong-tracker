@@ -1,4 +1,4 @@
-import type { HouseRules } from '../api/client'
+import type { HandRule, HouseRules } from '../api/client'
 
 /** 'all' for a self-drawn win (everyone still playing pays), otherwise who discarded. */
 export type Source = 'all' | number
@@ -20,13 +20,16 @@ export interface RoundEvent {
   hands: { id: string; name: string; count: number }[]
 }
 
+/** How much a doubling hand multiplies the win by. */
+export const multiplier = (hand: HandRule, count = 1) => 2 ** (Math.max(hand.points, 1) * count)
+
 export function handPoints(rules: HouseRules, counts: HandCounts, selfDrawn: boolean): number {
   let doubled = rules.base + (selfDrawn ? rules.self_drawn : 0)
   let flat = 0
   let factor = 1
   for (const hand of rules.hands) {
     const count = counts[hand.id] ?? 0
-    if (hand.doubles) factor *= 2 ** count
+    if (hand.doubles) factor *= multiplier(hand, count)
     else if (hand.never_doubled) flat += hand.points * count
     else doubled += hand.points * count
   }

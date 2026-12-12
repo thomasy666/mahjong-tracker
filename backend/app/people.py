@@ -17,12 +17,15 @@ def _key(name: str) -> str:
 
 
 def find_by_name(db: Session, name: str) -> models.Person | None:
+    """Someone with this name; a deleted person only if nobody else has it."""
     # Compared here because SQLite only ignores case for ASCII letters.
-    return next((p for p in db.query(models.Person).order_by(models.Person.id) if _key(p.name) == _key(name)), None)
+    matches = [p for p in db.query(models.Person).order_by(models.Person.id) if _key(p.name) == _key(name)]
+    return min(matches, key=lambda p: p.deleted_at is not None, default=None)
 
 
 def seat(db: Session, person: models.Person, session_id: int | None) -> models.Player:
     """Add a person to a session, picking up their old seat if they left it. Does not commit."""
+    person.deleted_at = None
     player = (
         in_context(db.query(models.Player), models.Player.session_id, session_id)
         .filter(models.Player.person_id == person.id)
@@ -43,7 +46,7 @@ def update_person(db: Session, person: models.Person, **changes) -> None:
     name = changes.get("name")
     if name is not None:
         other = find_by_name(db, name)
-        if other and other.id != person.id:
+        if other and other.id != person.id and other.deleted_at is None:
             raise HTTPException(400, "Player already exists")
     rows = [person, *db.query(models.Player).filter(models.Player.person_id == person.id)]
     old_avatars = {r.avatar_path for r in rows}

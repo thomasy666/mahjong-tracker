@@ -7,6 +7,7 @@ vi.mock('../api/client', async () => {
   return {
   playersApi: { list: vi.fn(), join: vi.fn() },
   peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn() },
+  aiApi: { status: vi.fn(() => Promise.resolve({ enabled: false })), recap: vi.fn(), ask: vi.fn(), understandWin: vi.fn() },
   rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), delete: vi.fn() },

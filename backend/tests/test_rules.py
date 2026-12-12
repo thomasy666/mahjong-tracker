@@ -7,10 +7,11 @@ from app.database import SessionLocal
 def test_defaults_match_the_family_rules(client):
     rules = client.get("/api/rules").json()
     points = {h["id"]: h["points"] for h in rules["hands"]}
-    assert points == {"triplets": 1, "flush": 3, "sevenPairs": 3, "kong": 1, "kongWin": 0, "flower": 1}
+    assert points == {"triplets": 1, "flush": 3, "sevenPairs": 3, "kong": 1, "kongWin": 0, "flower": 1, "singleWait": 1}
     assert {h["id"] for h in rules["hands"] if h["repeats"]} == {"kong", "flower"}
     assert [h["id"] for h in rules["hands"] if h["doubles"]] == ["kongWin"]
     assert [h["id"] for h in rules["hands"] if h["never_doubled"]] == ["flower"]
+    assert rules["self_drawn"] == 1
     assert (rules["base"], rules["pay_rule"], rules["max_points"]) == (1, "discarder", None)
 
 
@@ -29,6 +30,8 @@ def test_saved_rules_are_returned(client):
 def test_invalid_rules_are_rejected(client):
     rules = client.get("/api/rules").json()
     assert client.put("/api/rules", json={**rules, "base": -1}).status_code == 422
+    huge = {"id": "x", "points": 11, "doubles": True}
+    assert client.put("/api/rules", json={**rules, "hands": [huge]}).status_code == 422
     assert client.put("/api/rules", json={**rules, "hands": rules["hands"] * 2}).status_code == 422
 
 
