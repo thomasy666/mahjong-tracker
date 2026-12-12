@@ -5,6 +5,7 @@ so the protection holds even for clients that bypass the UI.
 """
 
 import hashlib
+import os
 import hmac
 import secrets
 import time
@@ -17,7 +18,8 @@ from sqlalchemy.orm import Session
 from . import models
 from .database import get_db
 
-DEFAULT_ADMIN_CODE = "8888"
+# Used until an admin code has been saved. Set MAHJONG_ADMIN_CODE when deploying.
+DEFAULT_ADMIN_CODE = os.getenv("MAHJONG_ADMIN_CODE", "8888")
 _HASH_PREFIX = "pbkdf2_sha256"
 _ITERATIONS = 200_000
 
