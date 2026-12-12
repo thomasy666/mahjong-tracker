@@ -20,6 +20,9 @@ class Player(Base):
     color = Column(String(7), default="#808080")
     avatar_path = Column(Text, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
+    # Set when a player with round history is removed: they disappear from
+    # score entry but stay in history/standings so rounds remain zero-sum.
+    removed_at = Column(DateTime, nullable=True)
     scores = relationship("RoundScore", back_populates="player")
     session = relationship("Session", back_populates="players")
 

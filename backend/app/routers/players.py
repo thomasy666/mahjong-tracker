@@ -1,128 +1,121 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
-from sqlalchemy.orm import Session
-from sqlalchemy import func
-from .. import models, schemas
-from ..database import get_db
-import os
-import uuid
+from datetime import datetime, timezone
 
-AVATARS_DIR = os.getenv(
-    "MAHJONG_AVATARS_DIR",
-    os.path.join(os.path.dirname(__file__), "..", "..", "..", "static", "avatars"),
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
+from sqlalchemy.orm import Session
+
+from .. import models, schemas
+from ..avatars import MAX_AVATAR_BYTES, delete_avatar, detect_image_extension, save_avatar
+from ..context import (
+    context_players, get_active_session_id, has_history, player_aggregates, player_total,
 )
-os.makedirs(AVATARS_DIR, exist_ok=True)
+from ..database import get_db
+from ..security import check_admin_code, header_code
 
 router = APIRouter(prefix="/api/players", tags=["players"])
 
-def get_active_session_id(db: Session) -> int | None:
-    session = db.query(models.Session).filter(models.Session.is_active == True).first()
-    return session.id if session else None
 
-def get_context_player_ids(db: Session, session_id: int | None) -> dict[int, models.Player]:
-    """All players in the active session (or the legacy no-session context)."""
-    query = db.query(models.Player)
-    if session_id is not None:
-        query = query.filter(models.Player.session_id == session_id)
-    else:
-        query = query.filter(models.Player.session_id == None)  # noqa: E711
-    return {p.id: p for p in query.all()}
+def _get_context_player(db: Session, player_id: int) -> models.Player:
+    """Fetch a non-removed player from the active context, or 404."""
+    session_id = get_active_session_id(db)
+    player = db.query(models.Player).filter(
+        models.Player.id == player_id, models.Player.removed_at.is_(None)
+    ).first()
+    if not player or player.session_id != session_id:
+        raise HTTPException(404, "Player not found")
+    return player
+
+
+def _ensure_unique_name(db: Session, name: str, session_id: int | None, exclude_id: int | None = None) -> None:
+    for p in context_players(db, session_id):
+        if p.name == name and p.id != exclude_id:
+            raise HTTPException(400, "Player already exists")
+
+
+def _to_schema(player: models.Player, score: int) -> schemas.Player:
+    return schemas.Player(
+        id=player.id, name=player.name, color=player.color,
+        avatar_path=player.avatar_path, created_at=player.created_at, score=score,
+    )
+
 
 @router.get("", response_model=list[schemas.Player])
 def list_players(db: Session = Depends(get_db)):
     session_id = get_active_session_id(db)
-    query = db.query(models.Player)
-    if session_id:
-        query = query.filter(models.Player.session_id == session_id)
-    else:
-        query = query.filter(models.Player.session_id == None)  # noqa: E711
-    players = query.all()
-    result = []
-    for p in players:
-        # Join through Round so scores from other sessions are excluded.
-        score_query = db.query(func.coalesce(func.sum(models.RoundScore.delta), 0)).join(
-            models.Round, models.RoundScore.round_id == models.Round.id
-        ).filter(models.RoundScore.player_id == p.id)
-        if session_id is not None:
-            score_query = score_query.filter(models.Round.session_id == session_id)
-        else:
-            score_query = score_query.filter(models.Round.session_id == None)  # noqa: E711
-        score = score_query.scalar()
-        result.append(schemas.Player(
-            id=p.id, name=p.name, color=p.color,
-            avatar_path=p.avatar_path, created_at=p.created_at, score=score
-        ))
-    return result
+    totals = player_aggregates(db, session_id)
+    return [
+        _to_schema(p, totals.get(p.id, {}).get("total", 0))
+        for p in context_players(db, session_id)
+    ]
+
 
 @router.post("", response_model=schemas.Player)
 def create_player(player: schemas.PlayerCreate, db: Session = Depends(get_db)):
     session_id = get_active_session_id(db)
-    existing = db.query(models.Player).filter(
-        models.Player.name == player.name,
-        models.Player.session_id == session_id
-    ).first()
-    if existing:
-        raise HTTPException(400, "Player already exists")
+    _ensure_unique_name(db, player.name, session_id)
     db_player = models.Player(name=player.name, color=player.color, session_id=session_id)
     db.add(db_player)
     db.commit()
     db.refresh(db_player)
-    return schemas.Player(id=db_player.id, name=db_player.name, color=db_player.color,
-                          avatar_path=db_player.avatar_path, created_at=db_player.created_at, score=0)
+    return _to_schema(db_player, 0)
+
 
 @router.patch("/{player_id}", response_model=schemas.Player)
 def update_player(player_id: int, update: schemas.PlayerUpdate, db: Session = Depends(get_db)):
-    player = db.query(models.Player).filter(models.Player.id == player_id).first()
-    if not player:
-        raise HTTPException(404, "Player not found")
+    player = _get_context_player(db, player_id)
     if update.name is not None:
+        _ensure_unique_name(db, update.name, player.session_id, exclude_id=player.id)
         player.name = update.name
     if update.color is not None:
         player.color = update.color
-    if update.avatar_path is not None:
-        player.avatar_path = update.avatar_path
     db.commit()
     db.refresh(player)
-    session_id = get_active_session_id(db)
-    score_query = db.query(func.coalesce(func.sum(models.RoundScore.delta), 0)).join(
-        models.Round, models.RoundScore.round_id == models.Round.id
-    ).filter(models.RoundScore.player_id == player.id)
-    if session_id is not None:
-        score_query = score_query.filter(models.Round.session_id == session_id)
-    else:
-        score_query = score_query.filter(models.Round.session_id == None)  # noqa: E711
-    score = score_query.scalar()
-    return schemas.Player(id=player.id, name=player.name, color=player.color,
-                          avatar_path=player.avatar_path, created_at=player.created_at, score=score)
+    return _to_schema(player, player_total(db, player.id, player.session_id))
+
 
 @router.get("/{player_id}/locked")
 def is_player_locked(player_id: int, db: Session = Depends(get_db)):
-    """Check if player has any round history (locked = can't delete without admin)"""
-    count = db.query(models.RoundScore).filter(models.RoundScore.player_id == player_id).count()
-    return {"locked": count > 0}
+    """Locked = has round history, so removing needs the admin code."""
+    return {"locked": has_history(db, player_id)}
+
 
 @router.delete("/{player_id}")
-def delete_player(player_id: int, db: Session = Depends(get_db)):
-    player = db.query(models.Player).filter(models.Player.id == player_id).first()
-    if not player:
-        raise HTTPException(404, "Player not found")
+def delete_player(
+    player_id: int,
+    request: Request,
+    x_admin_code: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    player = _get_context_player(db, player_id)
+    if has_history(db, player.id):
+        # Keep the row so past rounds stay intact; hide it everywhere else.
+        check_admin_code(db, header_code(x_admin_code), request)
+        player.removed_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"ok": True, "removed": True}
+
+    avatar = player.avatar_path
+    db.query(models.Round).filter(models.Round.recorder_id == player.id).update(
+        {models.Round.recorder_id: None}, synchronize_session=False
+    )
     db.delete(player)
     db.commit()
-    return {"ok": True}
+    delete_avatar(avatar)
+    return {"ok": True, "removed": False}
+
 
 @router.post("/{player_id}/avatar")
 async def upload_avatar(player_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
-    player = db.query(models.Player).filter(models.Player.id == player_id).first()
-    if not player:
-        raise HTTPException(404, "Player not found")
+    player = _get_context_player(db, player_id)
 
-    ext = os.path.splitext(file.filename)[1] if file.filename else ".jpg"
-    filename = f"{uuid.uuid4()}{ext}"
-    filepath = os.path.join(AVATARS_DIR, filename)
+    content = await file.read(MAX_AVATAR_BYTES + 1)
+    if len(content) > MAX_AVATAR_BYTES:
+        raise HTTPException(413, "Image is too large (max 5 MB)")
+    ext = detect_image_extension(content)
+    if ext is None:
+        raise HTTPException(400, "Unsupported image type (use PNG, JPEG, GIF or WebP)")
 
-    with open(filepath, "wb") as f:
-        content = await file.read()
-        f.write(content)
-
-    player.avatar_path = filename
+    old_avatar = player.avatar_path
+    player.avatar_path = save_avatar(content, ext)
     db.commit()
-    return {"ok": True, "avatar_path": filename}
+    delete_avatar(old_avatar)
+    return {"ok": True, "avatar_path": player.avatar_path}

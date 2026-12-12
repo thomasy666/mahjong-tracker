@@ -1,63 +1,95 @@
-from pydantic import BaseModel
 from datetime import datetime
+from typing import Annotated
 
-class PlayerBase(BaseModel):
-    name: str
-    color: str = "#808080"
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-class PlayerCreate(PlayerBase):
-    pass
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
+AdminCode = Annotated[str, StringConstraints(min_length=4, max_length=64)]
+
+
+class PlayerCreate(BaseModel):
+    name: Name
+    color: Color = "#808080"
+
 
 class PlayerUpdate(BaseModel):
-    name: str | None = None
-    color: str | None = None
-    avatar_path: str | None = None
+    name: Name | None = None
+    color: Color | None = None
 
-class Player(PlayerBase):
+
+class Player(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: int
+    name: str
+    color: str
     avatar_path: str | None
     created_at: datetime
     score: int = 0
-    class Config:
-        from_attributes = True
+
+
+class Standing(BaseModel):
+    id: int
+    name: str
+    color: str
+    avatar_path: str | None
+    score: int
+    removed: bool = False
+
+
+class Statistic(BaseModel):
+    id: int
+    name: str
+    color: str
+    removed: bool = False
+    rounds: int
+    win_rate: float
+    avg: float
+    best: int
+    worst: int
+
 
 class RoundScoreCreate(BaseModel):
     player_id: int
-    delta: int
+    delta: int = Field(ge=-1_000_000, le=1_000_000)
+
 
 class RoundCreate(BaseModel):
     scores: list[RoundScoreCreate]
     recorder_id: int | None = None
-    recorder_ip: str | None = None
+
 
 class RoundScore(BaseModel):
     player_id: int
     player_name: str
     delta: int
-    class Config:
-        from_attributes = True
+
 
 class Round(BaseModel):
     id: int
+    number: int
     recorder_id: int | None
     recorder_ip: str | None
     created_at: datetime
     scores: list[RoundScore]
-    class Config:
-        from_attributes = True
+
 
 class AdminVerify(BaseModel):
     code: str
 
+
 class AdminCodeChange(BaseModel):
     old_code: str
-    new_code: str
+    new_code: AdminCode
+
 
 class SessionCreate(BaseModel):
-    name: str
+    name: Name
+
 
 class SessionUpdate(BaseModel):
-    name: str
+    name: Name
+
 
 class Session(BaseModel):
     id: int
@@ -65,5 +97,3 @@ class Session(BaseModel):
     created_at: datetime
     is_active: bool
     round_count: int = 0
-    class Config:
-        from_attributes = True

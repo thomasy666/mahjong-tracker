@@ -2,11 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from .database import engine, Base
+from .avatars import AVATARS_DIR
+from .database import init_db
 from .routers import players, rounds, game, admin, sessions
 import os
 
-Base.metadata.create_all(bind=engine)
+init_db()
 
 app = FastAPI(title="Mahjong Tracker API")
 
@@ -25,12 +26,8 @@ app.include_router(admin.router)
 app.include_router(sessions.router)
 
 # Serve avatars
-avatars_dir = os.getenv(
-    "MAHJONG_AVATARS_DIR",
-    os.path.join(os.path.dirname(__file__), "..", "..", "static", "avatars"),
-)
-if os.path.exists(avatars_dir):
-    app.mount("/static/avatars", StaticFiles(directory=avatars_dir), name="avatars")
+os.makedirs(AVATARS_DIR, exist_ok=True)
+app.mount("/static/avatars", StaticFiles(directory=AVATARS_DIR), name="avatars")
 
 @app.get("/api/health")
 def health():
@@ -49,8 +46,9 @@ if os.path.exists(assets_dir):
 if os.path.exists(index_path):
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_frontend(full_path: str):
-        requested_path = os.path.abspath(os.path.join(frontend_dir, full_path))
         frontend_root = os.path.abspath(frontend_dir)
-        if requested_path.startswith(frontend_root) and os.path.isfile(requested_path):
+        requested_path = os.path.abspath(os.path.join(frontend_root, full_path))
+        inside_root = os.path.commonpath([frontend_root, requested_path]) == frontend_root
+        if inside_root and os.path.isfile(requested_path):
             return FileResponse(requested_path)
         return FileResponse(index_path)

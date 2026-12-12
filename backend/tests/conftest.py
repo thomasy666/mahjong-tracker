@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.database import Base, engine, SessionLocal
 from app.main import app
+from app.security import reset_failures
 
 
 @pytest.fixture()
@@ -21,6 +22,7 @@ def client():
     # Recreate tables for each test so they start from a clean slate.
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    reset_failures()
 
     with TestClient(app) as c:
         yield c
