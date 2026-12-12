@@ -34,3 +34,11 @@ export function getErrorMessage(
   }
   return fallback
 }
+
+/** Localized message for a failed admin-code check (wrong code vs. throttled). */
+export function adminErrorMessage(error: unknown, t: (key: string) => string): string {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined
+  if (status === 429) return t('tooManyAttempts')
+  if (status === 401) return t('invalidCode')
+  return getErrorMessage(error, t('saveError'))
+}

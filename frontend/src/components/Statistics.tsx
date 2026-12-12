@@ -1,47 +1,50 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { gameApi, type Statistic } from '../api/client'
-import { formatSigned } from '../lib/format'
+import { gameApi } from '../api/client'
+import { formatSigned, scoreColor } from '../lib/format'
 
 export function Statistics() {
   const { t } = useTranslation()
-  const { data: stats, isLoading, isError } = useQuery({
+  const { data: stats, isPending, isError } = useQuery({
     queryKey: ['statistics'],
     queryFn: gameApi.statistics,
   })
 
-  if (isLoading) return <div className="p-4 text-gray-400">{t('loading')}</div>
-  if (isError) return <div className="p-4 text-red-600">{t('loadError')}</div>
-  if (!stats?.length) return <p className="p-4 text-gray-400">{t('noStatistics')}</p>
+  if (isPending) return <div className="p-4 text-stone-400">{t('loading')}</div>
+  if (isError) return <div className="p-4 text-danger">{t('loadError')}</div>
+  if (!stats.length) return <p className="p-4 text-stone-400">{t('noStatistics')}</p>
 
   return (
     <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="p-2">{t('players')}</th>
-              <th className="p-2">{t('rounds')}</th>
-              <th className="p-2">{t('winRate')}</th>
-              <th className="p-2">{t('avg')}</th>
-              <th className="p-2">{t('best')}</th>
-              <th className="p-2">{t('worst')}</th>
+      <table className="w-full text-sm tabular-nums">
+        <thead>
+          <tr className="border-b border-stone-900/10 text-left text-stone-500">
+            <th className="p-2 font-medium">{t('players')}</th>
+            <th className="p-2 font-medium text-right">{t('rounds')}</th>
+            <th className="p-2 font-medium text-right">{t('winRate')}</th>
+            <th className="p-2 font-medium text-right">{t('avg')}</th>
+            <th className="p-2 font-medium text-right">{t('best')}</th>
+            <th className="p-2 font-medium text-right">{t('worst')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.map((s) => (
+            <tr key={s.id} className={`border-b border-stone-100 ${s.removed ? 'text-stone-400' : ''}`}>
+              <td className="p-2 font-medium">
+                <span className="inline-flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} aria-hidden="true" />
+                  {s.name}
+                </span>
+              </td>
+              <td className="p-2 text-right">{s.rounds}</td>
+              <td className="p-2 text-right">{s.win_rate}%</td>
+              <td className={`p-2 text-right ${scoreColor(s.avg)}`}>{formatSigned(s.avg)}</td>
+              <td className={`p-2 text-right ${scoreColor(s.best)}`}>{formatSigned(s.best)}</td>
+              <td className={`p-2 text-right ${scoreColor(s.worst)}`}>{formatSigned(s.worst)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {stats.map((s: Statistic) => (
-              <tr key={s.name} className="border-b hover:bg-gray-50">
-                <td className="p-2 font-medium">{s.name}</td>
-                <td className="p-2">{s.rounds}</td>
-                <td className="p-2">{s.win_rate}%</td>
-                <td className="p-2" style={{ color: s.avg >= 0 ? '#22c55e' : '#ef4444' }}>
-                  {formatSigned(s.avg)}
-                </td>
-                <td className="p-2 text-green-600">{formatSigned(s.best)}</td>
-                <td className="p-2 text-red-600">{formatSigned(s.worst)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

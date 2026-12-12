@@ -6,3 +6,10 @@ export function formatSigned(value: number): string {
   if (value > 0) return `+${value}`
   return `${value}`
 }
+
+/** Tailwind text color for a score: green up, burnt orange down, grey for zero. */
+export function scoreColor(value: number): string {
+  if (value > 0) return 'text-up'
+  if (value < 0) return 'text-down'
+  return 'text-stone-400'
+}

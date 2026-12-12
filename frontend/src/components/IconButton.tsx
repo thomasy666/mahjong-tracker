@@ -1,11 +1,13 @@
+import type { LucideIcon } from 'lucide-react'
+
 interface IconButtonProps {
-  icon: string
+  icon: LucideIcon
   label: string
   isActive?: boolean
   onClick: () => void
 }
 
-export function IconButton({ icon, label, isActive, onClick }: IconButtonProps) {
+export function IconButton({ icon: Icon, label, isActive, onClick }: IconButtonProps) {
   return (
     <button
       type="button"
@@ -13,11 +15,13 @@ export function IconButton({ icon, label, isActive, onClick }: IconButtonProps) 
       title={label}
       aria-label={label}
       aria-pressed={isActive}
-      className={`w-10 h-10 flex items-center justify-center rounded-xl transition-colors ${
-        isActive ? 'bg-gray-200 text-black' : 'bg-white text-gray-600 hover:bg-gray-100'
+      className={`w-10 h-10 flex items-center justify-center rounded-lg border transition-colors duration-150 ${
+        isActive
+          ? 'bg-stone-900 border-stone-900 text-white'
+          : 'bg-white border-stone-900/10 text-stone-500 hover:text-stone-900 hover:bg-stone-50'
       }`}
     >
-      {icon}
+      <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
     </button>
   )
 }

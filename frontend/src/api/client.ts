@@ -2,12 +2,21 @@ import axios from 'axios'
 
 const api = axios.create({ baseURL: '/api' })
 
+/** Header carrying the admin code for destructive endpoints (percent-encoded so any characters survive). */
+const adminHeaders = (code?: string) =>
+  code ? { headers: { 'X-Admin-Code': encodeURIComponent(code) } } : undefined
+
 export interface Player {
   id: number
   name: string
   color: string
   avatar_path: string | null
   score: number
+}
+
+export interface Standing extends Player {
+  /** Removed players stay in standings while they have rounds in this session. */
+  removed: boolean
 }
 
 export interface RoundScore {
@@ -18,6 +27,8 @@ export interface RoundScore {
 
 export interface Round {
   id: number
+  /** 1-based position within the session, oldest first. */
+  number: number
   recorder_id: number | null
   recorder_ip: string | null
   created_at: string
@@ -27,8 +38,10 @@ export interface Round {
 export const playersApi = {
   list: () => api.get<Player[]>('/players').then(r => r.data),
   create: (name: string, color: string) => api.post<Player>('/players', { name, color }).then(r => r.data),
-  update: (id: number, data: Partial<Player>) => api.patch<Player>(`/players/${id}`, data).then(r => r.data),
-  delete: (id: number) => api.delete(`/players/${id}`),
+  update: (id: number, data: { name?: string; color?: string }) =>
+    api.patch<Player>(`/players/${id}`, data).then(r => r.data),
+  /** Players with history are hidden (not erased) and need the admin code. */
+  delete: (id: number, adminCode?: string) => api.delete(`/players/${id}`, adminHeaders(adminCode)),
   isLocked: (id: number) => api.get<{ locked: boolean }>(`/players/${id}/locked`).then(r => r.data.locked),
   uploadAvatar: (id: number, file: File) => {
     const formData = new FormData()
@@ -41,17 +54,19 @@ export const roundsApi = {
   list: () => api.get<Round[]>('/rounds').then(r => r.data),
   create: (scores: { player_id: number; delta: number }[], recorder_id?: number) =>
     api.post<Round>('/rounds', { scores, recorder_id }).then(r => r.data),
-  delete: (id: number) => api.delete(`/rounds/${id}`),
+  delete: (id: number, adminCode: string) => api.delete(`/rounds/${id}`, adminHeaders(adminCode)),
 }
 
 export const gameApi = {
-  standings: () => api.get<Player[]>('/game/standings').then(r => r.data),
+  standings: () => api.get<Standing[]>('/game/standings').then(r => r.data),
   statistics: () => api.get<Statistic[]>('/game/statistics').then(r => r.data),
-  reset: () => api.post('/game/reset'),
+  reset: (adminCode: string) => api.post('/game/reset', null, adminHeaders(adminCode)),
 }
 
 export interface Statistic {
+  id: number
   name: string
+  removed: boolean
   color: string
   rounds: number
   win_rate: number
@@ -79,5 +94,6 @@ export const sessionsApi = {
   create: (name: string) => api.post<Session>('/sessions', { name }).then(r => r.data),
   load: (id: number) => api.post<Session>(`/sessions/${id}/load`).then(r => r.data),
   rename: (id: number, name: string) => api.patch<Session>(`/sessions/${id}`, { name }).then(r => r.data),
-  delete: (id: number) => api.delete(`/sessions/${id}`),
+  /** Sessions with rounds need the admin code. */
+  delete: (id: number, adminCode?: string) => api.delete(`/sessions/${id}`, adminHeaders(adminCode)),
 }

@@ -1,5 +1,8 @@
 import { useState, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Dices } from 'lucide-react'
+import { Card } from './Card'
+import { btn } from '../lib/buttons'
 
 const FACE_TARGETS: Record<number, { x: number; y: number }> = {
   1: { x: 0, y: 0 },
@@ -10,60 +13,70 @@ const FACE_TARGETS: Record<number, { x: number; y: number }> = {
   6: { x: 90, y: 0 },
 }
 
+const CUBE = 52
+const HALF = CUBE / 2
+
 function Pip({ row, col, red, big }: { row: number; col: number; red?: boolean; big?: boolean }) {
   return (
     <div
-      className={`rounded-full ${red ? 'bg-red-500' : 'bg-gray-800'}`}
+      className={`rounded-full ${red ? 'bg-[#b91c1c]' : 'bg-stone-800'}`}
       style={{
         gridRow: row,
         gridColumn: col,
-        width: big ? 18 : 10,
-        height: big ? 18 : 10,
+        width: big ? 15 : 8,
+        height: big ? 15 : 8,
         alignSelf: 'center',
         justifySelf: 'center',
-        boxShadow: red ? '0 0 5px #ef4444' : 'inset 0 0 2px rgba(0,0,0,0.5)',
+        boxShadow: 'inset 0 1px 1px rgba(0,0,0,0.35)',
       }}
     />
   )
 }
 
+// Pip positions on a 3×3 grid; 1 and 4 are red, as on Chinese dice.
+const LAYOUTS: Record<number, [number, number][]> = {
+  1: [[2, 2]],
+  2: [[1, 3], [3, 1]],
+  3: [[1, 3], [2, 2], [3, 1]],
+  4: [[1, 1], [1, 3], [3, 1], [3, 3]],
+  5: [[1, 1], [1, 3], [2, 2], [3, 1], [3, 3]],
+  6: [[1, 1], [1, 3], [2, 1], [2, 3], [3, 1], [3, 3]],
+}
+
 function DieFace({ value }: { value: number }) {
-  const pips: React.ReactElement[] = []
-  if (value === 1) pips.push(<Pip key="1" row={2} col={2} red big />)
-  if (value === 2) { pips.push(<Pip key="1" row={1} col={3} />); pips.push(<Pip key="2" row={3} col={1} />) }
-  if (value === 3) { pips.push(<Pip key="1" row={1} col={3} />); pips.push(<Pip key="2" row={2} col={2} />); pips.push(<Pip key="3" row={3} col={1} />) }
-  if (value === 4) { pips.push(<Pip key="1" row={1} col={1} red />); pips.push(<Pip key="2" row={1} col={3} red />); pips.push(<Pip key="3" row={3} col={1} red />); pips.push(<Pip key="4" row={3} col={3} red />) }
-  if (value === 5) { pips.push(<Pip key="1" row={1} col={1} />); pips.push(<Pip key="2" row={1} col={3} />); pips.push(<Pip key="3" row={2} col={2} />); pips.push(<Pip key="4" row={3} col={1} />); pips.push(<Pip key="5" row={3} col={3} />) }
-  if (value === 6) { pips.push(<Pip key="1" row={1} col={1} />); pips.push(<Pip key="2" row={1} col={3} />); pips.push(<Pip key="3" row={2} col={1} />); pips.push(<Pip key="4" row={2} col={3} />); pips.push(<Pip key="5" row={3} col={1} />); pips.push(<Pip key="6" row={3} col={3} />) }
   return (
-    <div className="absolute w-[60px] h-[60px] bg-gray-100 rounded-lg border border-gray-200 grid grid-cols-3 grid-rows-3 p-1 gap-0.5" style={{ backfaceVisibility: 'hidden' }}>
-      {pips}
+    <div
+      className="absolute inset-0 rounded-[10px] bg-tile border border-tile-edge grid grid-cols-3 grid-rows-3 p-1.5 shadow-[inset_0_-3px_0_rgba(0,0,0,0.06)]"
+      style={{ backfaceVisibility: 'hidden' }}
+    >
+      {LAYOUTS[value].map(([row, col], i) => (
+        <Pip key={i} row={row} col={col} red={value === 1 || value === 4} big={value === 1} />
+      ))}
     </div>
   )
 }
 
 function Cube({ rotX, rotY }: { rotX: number; rotY: number }) {
-  const faces = [1, 2, 3, 4, 5, 6]
   const transforms = [
-    'rotateY(0deg) translateZ(30px)',
-    'rotateY(90deg) translateZ(30px)',
-    'rotateY(180deg) translateZ(30px)',
-    'rotateY(-90deg) translateZ(30px)',
-    'rotateX(90deg) translateZ(30px)',
-    'rotateX(-90deg) translateZ(30px)',
+    `rotateY(0deg) translateZ(${HALF}px)`,
+    `rotateY(90deg) translateZ(${HALF}px)`,
+    `rotateY(180deg) translateZ(${HALF}px)`,
+    `rotateY(-90deg) translateZ(${HALF}px)`,
+    `rotateX(90deg) translateZ(${HALF}px)`,
+    `rotateX(-90deg) translateZ(${HALF}px)`,
   ]
   return (
-    <div className="w-[60px] h-[60px]" style={{ perspective: 600 }}>
+    <div style={{ width: CUBE, height: CUBE, perspective: 600, filter: 'drop-shadow(0 6px 6px rgba(0,0,0,0.3))' }}>
       <div
         className="w-full h-full relative"
         style={{
           transformStyle: 'preserve-3d',
-          transform: `translateZ(-30px) rotateX(${rotX}deg) rotateY(${rotY}deg)`,
-          transition: 'transform 1.5s ease-out',
+          transform: `translateZ(-${HALF}px) rotateX(${rotX}deg) rotateY(${rotY}deg)`,
+          transition: 'transform 1.5s var(--ease-out)',
         }}
       >
-        {faces.map((f, i) => (
-          <div key={f} className="absolute w-[60px] h-[60px]" style={{ transform: transforms[i] }}>
+        {[1, 2, 3, 4, 5, 6].map((f, i) => (
+          <div key={f} className="absolute inset-0" style={{ transform: transforms[i] }}>
             <DieFace value={f} />
           </div>
         ))}
@@ -72,36 +85,78 @@ function Cube({ rotX, rotY }: { rotX: number; rotY: number }) {
   )
 }
 
-function MahjongTable({ activeWall, breakPoint, directions, tableLabel }: { activeWall: number | null; breakPoint: number; directions: string[]; tableLabel: string }) {
-  return (
-    <svg width="200" height="200" viewBox="0 0 200 200" className="rounded-full" style={{ background: 'rgba(0,0,0,0.2)', boxShadow: 'inset 0 0 20px rgba(0,0,0,0.5)' }}>
-      <text x="100" y="105" textAnchor="middle" fill="#aaa" fontSize="12" opacity="0.5" fontWeight="bold">{tableLabel}</text>
-      {directions.map((dir, i) => {
-        const transforms = [
-          'translate(100, 170)',
-          'translate(170, 100) rotate(90)',
-          'translate(100, 30) rotate(180)',
-          'translate(30, 100) rotate(-90)',
-        ]
-        const isActive = activeWall === i
-        const stackWidth = 120 / 17
-        const xPos = i % 2 === 0 ? 60 - breakPoint * stackWidth : -60 + breakPoint * stackWidth
-        const yPos = (i === 1 || i === 3) ? 10 : -10
-        const textY = (i === 1 || i === 3) ? 35 : -25
+const SIZE = 280
+const C = SIZE / 2
+const STACKS = 17
+const WALL_START = 52
+const PITCH = (SIZE - WALL_START * 2) / STACKS
+const TILE_W = PITCH - 1.5
+const TILE_H = 13
+const WALL_Y = SIZE - WALL_START + 2
 
+/**
+ * The table seen from above: green felt with the four walls of 17 stacks.
+ * Wall 0 is in front of you, then right, across and left. The active wall
+ * lights up and the counted stacks (from the right end, as seen by that
+ * wall's player) are marked where the wall breaks.
+ */
+function TableTop({ activeWall, breakPoint, directions }: { activeWall: number | null; breakPoint: number; directions: string[] }) {
+  const labels = [
+    { x: C, y: SIZE - 14, rotate: 0 },
+    { x: SIZE - 14, y: C, rotate: -90 },
+    { x: C, y: 22, rotate: 0 },
+    { x: 14, y: C, rotate: 90 },
+  ]
+  return (
+    <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="absolute inset-0 w-full h-full" aria-hidden="true">
+      <defs>
+        <radialGradient id="felt" cx="50%" cy="45%" r="70%">
+          <stop offset="0%" stopColor="var(--color-felt)" />
+          <stop offset="100%" stopColor="var(--color-felt-deep)" />
+        </radialGradient>
+      </defs>
+      <rect width={SIZE} height={SIZE} rx="16" fill="url(#felt)" />
+      <rect x="6" y="6" width={SIZE - 12} height={SIZE - 12} rx="11" fill="none" stroke="rgba(255,255,255,0.06)" />
+
+      {[0, 1, 2, 3].map((wall) => {
+        const active = activeWall === wall
+        // Counting from the right end of this wall, as its player sees it.
+        const breakIndex = STACKS - breakPoint
         return (
-          <g key={i} transform={transforms[i]}>
-            <rect x="-60" y="-8" width="120" height="16" rx="2" fill={isActive ? '#34495e' : '#444'} stroke={isActive ? '#00c6ff' : '#666'} strokeWidth={isActive ? 2 : 1} />
-            <text x="0" y="4" textAnchor="middle" fill={isActive ? '#00c6ff' : '#fff'} fontSize="9">{dir}</text>
-            {isActive && (
-              <>
-                <polygon points={`${xPos},${yPos} ${xPos - 5},${yPos + (yPos > 0 ? 8 : -8)} ${xPos + 5},${yPos + (yPos > 0 ? 8 : -8)}`} fill="#FFD700" />
-                <text x={xPos} y={textY} textAnchor="middle" fill="#FFD700" fontSize="14" fontWeight="bold">{breakPoint}</text>
-              </>
+          <g key={wall} transform={`rotate(${-90 * wall} ${C} ${C})`} opacity={activeWall === null || active ? 1 : 0.5}>
+            {Array.from({ length: STACKS }, (_, i) => {
+              const x = WALL_START + i * PITCH + 0.75
+              const counted = active && i >= breakIndex
+              return (
+                <g key={i}>
+                  <rect x={x} y={WALL_Y} width={TILE_W} height={TILE_H} rx="1.5" fill="var(--color-tile)" />
+                  <rect x={x} y={WALL_Y + TILE_H - 3} width={TILE_W} height="3" rx="1" fill={counted ? '#c2410c' : 'var(--color-tile-edge)'} />
+                </g>
+              )
+            })}
+            {active && (
+              <line
+                x1={WALL_START + breakIndex * PITCH} x2={WALL_START + breakIndex * PITCH}
+                y1={WALL_Y - 7} y2={WALL_Y + TILE_H + 4}
+                stroke="var(--color-tile)" strokeWidth="2" strokeLinecap="round"
+              />
             )}
           </g>
         )
       })}
+
+      {labels.map((l, i) => (
+        <text
+          key={i}
+          x={l.x} y={l.y}
+          transform={l.rotate ? `rotate(${l.rotate} ${l.x} ${l.y})` : undefined}
+          textAnchor="middle" dominantBaseline="middle"
+          fontSize="11" fontWeight={activeWall === i ? 600 : 400}
+          fill={activeWall === i ? 'var(--color-tile)' : 'rgba(247,242,230,0.55)'}
+        >
+          {directions[i]}
+        </text>
+      ))}
     </svg>
   )
 }
@@ -160,28 +215,30 @@ export function DiceRoller() {
   const sum = dice[0] + dice[1]
 
   return (
-    <div className="bg-white rounded-lg shadow p-4">
-      <h2 className="text-xl font-bold mb-4 text-center">🎲 {t('diceRoller')}</h2>
-      <div className="flex justify-center items-center gap-4 mb-4">
-        <Cube rotX={rot1.x} rotY={rot1.y} />
-        <Cube rotX={rot2.x} rotY={rot2.y} />
-        <span className="text-5xl font-bold ml-4">{rolling ? '...' : sum}</span>
-      </div>
-      <p className={`text-center text-lg mb-2 font-semibold ${activeWall !== null ? 'text-cyan-600' : 'invisible'}`}>
-        {t('breakFrom')}: {directions[activeWall ?? 0]} ({breakPoint})
-      </p>
-      <div className="flex justify-center mb-4">
-        <MahjongTable activeWall={activeWall} breakPoint={breakPoint} directions={directions} tableLabel={t('table')} />
-      </div>
-      <div className="text-center">
-        <button
-          onClick={roll}
-          disabled={rolling}
-          className="px-6 py-3 bg-[#1C1C1E] text-white rounded-lg text-lg font-semibold disabled:opacity-50 hover:opacity-90 transition"
-        >
-          🎲 {t('roll')}
+    <Card
+      title={t('diceRoller')}
+      action={
+        <button onClick={roll} disabled={rolling} className={`${btn.secondary} h-8 px-3`}>
+          <Dices size={16} strokeWidth={1.5} aria-hidden="true" />
+          {t('roll')}
         </button>
+      }
+    >
+      <div className="relative mx-auto w-full max-w-[320px] aspect-square">
+        <TableTop activeWall={rolling ? null : activeWall} breakPoint={breakPoint} directions={directions} />
+        <div className="absolute inset-0 flex items-center justify-center gap-4">
+          <Cube rotX={rot1.x} rotY={rot1.y} />
+          <Cube rotX={rot2.x} rotY={rot2.y} />
+        </div>
       </div>
-    </div>
+      <div className="mt-3 flex items-baseline justify-between gap-3 tabular-nums" aria-live="polite">
+        <span className="text-sm text-stone-500">
+          {t('sum')} <span className="ml-1 text-[28px] leading-none font-medium text-stone-900">{rolling ? '–' : sum}</span>
+        </span>
+        <span className={`text-sm text-right ${activeWall !== null && !rolling ? 'text-stone-700' : 'invisible'}`}>
+          {t('breakFrom')} <span className="font-medium text-stone-900">{directions[activeWall ?? 0]}</span> · {breakPoint}
+        </span>
+      </div>
+    </Card>
   )
 }

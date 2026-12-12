@@ -2,53 +2,60 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { adminApi } from '../api/client'
+import { adminErrorMessage } from '../api/errors'
+import { btn, inputClass } from '../lib/buttons'
 import { Modal } from './Modal'
 
 interface Props {
-  onVerified: () => void
+  /** Called with the verified code, so the caller can send it with the protected request. */
+  onVerified: (code: string) => void
   onClose: () => void
+  /** Optional explanation of what is about to happen (e.g. a destructive warning). */
+  description?: string
+  /** Label for the confirm button; defaults to "Verify". */
+  confirmLabel?: string
+  danger?: boolean
 }
 
-export function AdminModal({ onVerified, onClose }: Props) {
+export function AdminModal({ onVerified, onClose, description, confirmLabel, danger = false }: Props) {
   const { t } = useTranslation()
   const [code, setCode] = useState('')
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: () => adminApi.verify(code),
-    onSuccess: () => onVerified(),
-    onError: () => setError(true),
+    onSuccess: () => onVerified(code),
+    onError: (err) => setError(adminErrorMessage(err, t)),
   })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!code || mutation.isPending) return
-    setError(false)
+    setError(null)
     mutation.mutate()
   }
 
   return (
     <Modal title={t('adminVerification')} onClose={onClose} locked={mutation.isPending}>
       <form onSubmit={handleSubmit}>
+        {description && <p className="text-sm text-stone-600 mb-3">{description}</p>}
         <input
           type="password"
           value={code}
-          onChange={(e) => { setCode(e.target.value); setError(false) }}
+          onChange={(e) => { setCode(e.target.value); setError(null) }}
           placeholder={t('enterAdminCode')}
-          className="w-full border rounded px-3 py-2 mb-2"
+          aria-label={t('enterAdminCode')}
+          className={`${inputClass} mb-2`}
+          autoComplete="off"
           autoFocus
         />
-        {error && <p className="text-red-500 text-sm mb-2">{t('invalidCode')}</p>}
-        <div className="flex gap-2 justify-end">
-          <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-200 rounded">
+        {error && <p role="alert" className="text-danger text-sm mb-2">{error}</p>}
+        <div className="flex gap-2 justify-end mt-2">
+          <button type="button" onClick={onClose} className={btn.secondary}>
             {t('cancel')}
           </button>
-          <button
-            type="submit"
-            disabled={!code || mutation.isPending}
-            className="px-4 py-2 bg-[#1C1C1E] text-white rounded-lg hover:opacity-90 disabled:opacity-50"
-          >
-            {t('verify')}
+          <button type="submit" disabled={!code || mutation.isPending} className={danger ? btn.danger : btn.primary}>
+            {confirmLabel ?? t('verify')}
           </button>
         </div>
       </form>

@@ -5,7 +5,12 @@ import { gameApi, adminApi } from '../api/client'
 import { AdminModal } from './AdminModal'
 import { Modal } from './Modal'
 import { InlineFeedback } from './InlineFeedback'
-import { getErrorMessage } from '../api/errors'
+import { adminErrorMessage, getErrorMessage } from '../api/errors'
+import { invalidateGameData } from '../lib/queries'
+import { btn, inputClass } from '../lib/buttons'
+import { KeyRound, RotateCcw } from 'lucide-react'
+
+const MIN_CODE_LENGTH = 4
 
 export function SettingsContent({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation()
@@ -19,11 +24,9 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
   const [resetError, setResetError] = useState<string | null>(null)
 
   const resetMutation = useMutation({
-    mutationFn: () => gameApi.reset(),
+    mutationFn: (code: string) => gameApi.reset(code),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['standings'] })
-      queryClient.invalidateQueries({ queryKey: ['rounds'] })
-      queryClient.invalidateQueries({ queryKey: ['statistics'] })
+      invalidateGameData(queryClient)
       setShowResetModal(false)
       setResetError(null)
       onClose()
@@ -38,12 +41,16 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
       setOldCode('')
       setNewCode('')
     },
-    onError: () => setCodeError(t('invalidCode')),
+    onError: (err) => setCodeError(adminErrorMessage(err, t)),
   })
 
   const handleCodeSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!oldCode || !newCode || changeCodeMutation.isPending) return
+    if (newCode.length < MIN_CODE_LENGTH) {
+      setCodeError(t('codeTooShort', { count: MIN_CODE_LENGTH }))
+      return
+    }
     setCodeError('')
     changeCodeMutation.mutate()
   }
@@ -51,46 +58,53 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
   return (
     <>
       {/* Language (primary home for the toggle on mobile) */}
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-sm text-gray-600">{t('language')}</span>
+      <h3 className="text-sm font-medium text-stone-500 mb-3">{t('settings')}</h3>
+      <div className="flex items-center justify-between h-10 mb-2">
+        <span className="text-sm text-stone-700">{t('language')}</span>
         <button
           onClick={() => {
             const newLang = i18n.language === 'en' ? 'zh' : 'en'
             i18n.changeLanguage(newLang)
             localStorage.setItem('lang', newLang)
           }}
-          className="px-3 py-1 bg-white border border-[#E5E5EA] rounded-lg hover:bg-gray-50 text-sm"
+          className={`${btn.secondary} h-8 px-3`}
           aria-label={t('language')}
         >
           {i18n.language === 'en' ? '中文' : 'EN'}
         </button>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-1 -mx-3">
         <button
           onClick={() => { setShowResetModal(true); setResetError(null) }}
-          className="w-full px-3 py-2 text-left text-sm bg-red-50 text-red-700 rounded hover:bg-red-100"
+          className="w-full flex items-center gap-3 h-10 px-3 text-left text-sm text-danger rounded-lg hover:bg-red-50 transition-colors"
         >
-          🔄 {t('resetGame')}
+          <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />{t('resetGame')}
         </button>
         <button
           onClick={() => setShowChangeCodeModal(true)}
-          className="w-full px-3 py-2 text-left text-sm bg-gray-50 text-gray-700 rounded hover:bg-gray-100"
+          className="w-full flex items-center gap-3 h-10 px-3 text-left text-sm text-stone-700 rounded-lg hover:bg-stone-100 transition-colors"
         >
-          🔑 {t('changeAdminCode')}
+          <KeyRound size={16} strokeWidth={1.5} aria-hidden="true" className="text-stone-500" />{t('changeAdminCode')}
         </button>
       </div>
 
       <InlineFeedback message={resetError} tone="error" />
 
       {showResetModal && (
-        <AdminModal onVerified={() => resetMutation.mutate()} onClose={() => setShowResetModal(false)} />
+        <AdminModal
+          description={t('confirmReset')}
+          confirmLabel={t('resetGame')}
+          danger
+          onVerified={(code) => resetMutation.mutate(code)}
+          onClose={() => setShowResetModal(false)}
+        />
       )}
 
       {showChangeCodeModal && (
         <Modal title={t('changeAdminCode')} onClose={() => { setShowChangeCodeModal(false); setCodeSuccess(false) }} locked={changeCodeMutation.isPending}>
           {codeSuccess ? (
-            <p className="text-green-600 text-center py-4">✓ {t('codeChanged')}</p>
+            <p className="text-up text-center py-4">{t('codeChanged')}</p>
           ) : (
             <form onSubmit={handleCodeSubmit}>
               <input
@@ -98,25 +112,27 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
                 value={oldCode}
                 onChange={(e) => { setOldCode(e.target.value); setCodeError('') }}
                 placeholder={t('currentCode')}
-                className="w-full border rounded px-3 py-2 mb-2"
+                aria-label={t('currentCode')}
+                className={`${inputClass} mb-2`}
                 autoFocus
               />
               <input
                 type="password"
                 value={newCode}
-                onChange={(e) => setNewCode(e.target.value)}
+                onChange={(e) => { setNewCode(e.target.value); setCodeError('') }}
                 placeholder={t('newCode')}
-                className="w-full border rounded px-3 py-2 mb-2"
+                aria-label={t('newCode')}
+                className={`${inputClass} mb-2`}
               />
-              {codeError && <p className="text-red-500 text-sm mb-2">{codeError}</p>}
+              {codeError && <p role="alert" className="text-danger text-sm mb-2">{codeError}</p>}
               <div className="flex gap-2 justify-end">
-                <button type="button" onClick={() => { setShowChangeCodeModal(false); setCodeSuccess(false) }} className="px-4 py-2 bg-gray-200 rounded">
+                <button type="button" onClick={() => { setShowChangeCodeModal(false); setCodeSuccess(false) }} className={btn.secondary}>
                   {t('cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={!oldCode || !newCode || changeCodeMutation.isPending}
-                  className="px-4 py-2 bg-[#1C1C1E] text-white rounded-lg hover:opacity-90 disabled:opacity-50"
+                  className={btn.primary}
                 >
                   {t('save')}
                 </button>

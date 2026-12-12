@@ -1,1 +1,32 @@
 @import "tailwindcss";
+
+/* Quiet warm-grey chrome (Tailwind's stone ramp); the table felt and ivory tiles
+   are the only colors from the game itself. */
+@theme {
+  --font-sans: "Instrument Sans Variable", "Noto Sans SC Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-tile: "Noto Sans SC Variable", ui-serif, serif;
+
+  --color-felt: #1d6650;
+  --color-felt-deep: #154c3c;
+  --color-tile: #f7f2e6;
+  --color-tile-edge: #d9cfb8;
+  --color-up: #15803d;
+  --color-down: #c2410c;
+  --color-danger: #dc2626;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+}
+
+html:lang(zh-Hans) body {
+  line-break: strict;
+  line-height: 1.6;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-felt);
+  outline-offset: 2px;
+}

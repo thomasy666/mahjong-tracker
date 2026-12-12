@@ -1,184 +1,237 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { playersApi } from '../api/client'
+import { playersApi, type Player } from '../api/client'
 import { AdminModal } from './AdminModal'
+import { ConfirmModal } from './ConfirmModal'
 import { InlineFeedback } from './InlineFeedback'
+import { Avatar } from './Avatar'
 import { getErrorMessage } from '../api/errors'
+import { invalidateGameData } from '../lib/queries'
+import { btn, inputClass } from '../lib/buttons'
+import { Check, X } from 'lucide-react'
+
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024
+// Player identity colors: deep enough for a white initial on top.
+const PALETTE = ['#b91c1c', '#c2410c', '#a16207', '#15803d', '#0f766e', '#1d4ed8', '#4338ca', '#7e22ce', '#be185d', '#57534e']
+
+/** Removal of a player: plain confirm when they have no rounds, admin code when they do. */
+type PendingDelete = { player: Player; locked: boolean } | null
 
 export function PlayerManager() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
   const [newName, setNewName] = useState('')
-  const [newColor, setNewColor] = useState('#808080')
+  const [newColor, setNewColor] = useState(PALETTE[5])
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
-  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
-  const [showAdminModal, setShowAdminModal] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null)
   const [error, setError] = useState<string | null>(null)
   const fileInputRefs = useRef<Record<number, HTMLInputElement | null>>({})
+  // Color pickers fire continuously while dragging: preview locally, save once settled.
+  const [colorDrafts, setColorDrafts] = useState<Record<number, string>>({})
+  const colorTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({})
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['players'] })
-    queryClient.invalidateQueries({ queryKey: ['standings'] })
-    queryClient.invalidateQueries({ queryKey: ['statistics'] })
-  }
+  const onSuccess = () => { invalidateGameData(queryClient); setError(null) }
 
   const addMutation = useMutation({
-    mutationFn: () => playersApi.create(newName, newColor),
-    onSuccess: () => { invalidate(); setNewName(''); setError(null) },
+    mutationFn: () => playersApi.create(newName.trim(), newColor),
+    onSuccess: () => {
+      onSuccess()
+      setNewName('')
+      // Suggest a different color for the next player.
+      setNewColor((c) => PALETTE[(PALETTE.indexOf(c) + 1) % PALETTE.length] ?? PALETTE[0])
+    },
     onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => playersApi.delete(id),
-    onSuccess: () => { invalidate(); setError(null) },
+    mutationFn: ({ id, code }: { id: number; code?: string }) => playersApi.delete(id, code),
+    onSuccess,
     onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
   })
 
-  const renameMutation = useMutation({
-    mutationFn: ({ id, name }: { id: number; name: string }) => playersApi.update(id, { name }),
-    onSuccess: () => { invalidate(); setEditingId(null); setError(null) },
+  const updateMutation = useMutation({
+    mutationFn: ({ id, ...data }: { id: number; name?: string; color?: string }) => playersApi.update(id, data),
+    onSuccess: () => { onSuccess(); setEditingId(null) },
     onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
   const avatarMutation = useMutation({
     mutationFn: ({ id, file }: { id: number; file: File }) => playersApi.uploadAvatar(id, file),
-    onSuccess: () => { invalidate(); setError(null) },
+    onSuccess,
     onError: (err) => setError(getErrorMessage(err, t('uploadError'))),
   })
 
-  const handleDelete = async (id: number) => {
-    const locked = await playersApi.isLocked(id)
-    if (locked) {
-      setPendingDeleteId(id)
-      setShowAdminModal(true)
-    } else {
-      deleteMutation.mutate(id)
+  const requestDelete = async (player: Player) => {
+    try {
+      setPendingDelete({ player, locked: await playersApi.isLocked(player.id) })
+    } catch (err) {
+      setError(getErrorMessage(err, t('deleteError')))
     }
   }
 
-  const confirmDelete = () => {
-    if (pendingDeleteId) {
-      deleteMutation.mutate(pendingDeleteId)
-      setPendingDeleteId(null)
-      setShowAdminModal(false)
+  const confirmDelete = (code?: string) => {
+    if (!pendingDelete) return
+    deleteMutation.mutate({ id: pendingDelete.player.id, code })
+    setPendingDelete(null)
+  }
+
+  const changeColor = (id: number, color: string) => {
+    setColorDrafts((d) => ({ ...d, [id]: color }))
+    clearTimeout(colorTimers.current[id])
+    colorTimers.current[id] = setTimeout(() => {
+      updateMutation.mutate(
+        { id, color },
+        {
+          onSettled: () => setColorDrafts((d) => {
+            const next = { ...d }
+            delete next[id]
+            return next
+          }),
+        },
+      )
+    }, 400)
+  }
+
+  const saveEdit = (player: Player) => {
+    const name = editName.trim()
+    if (!name || name === player.name) {
+      setEditingId(null)
+      return
     }
+    if (!updateMutation.isPending) updateMutation.mutate({ id: player.id, name })
   }
-
-  const startEdit = (id: number, name: string) => {
-    setEditingId(id)
-    setEditName(name)
-  }
-
-  const saveEdit = (id: number) => {
-    if (editName.trim()) {
-      renameMutation.mutate({ id, name: editName.trim() })
-    }
-  }
-
-  const handleAvatarClick = (id: number) => fileInputRefs.current[id]?.click()
 
   const handleFileChange = (id: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) avatarMutation.mutate({ id, file })
+    e.target.value = '' // allow re-selecting the same file later
+    if (!file) return
+    if (file.size > MAX_AVATAR_BYTES) {
+      setError(t('avatarTooLarge'))
+      return
+    }
+    avatarMutation.mutate({ id, file })
+  }
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (newName.trim() && !addMutation.isPending) addMutation.mutate()
   }
 
   return (
     <div>
-      <div className="space-y-2 mb-4">
+      {players?.length === 0 && <p className="mb-3 text-sm text-stone-400">{t('noPlayers')}</p>}
+
+      <ul className="mb-6">
         {players?.map((p) => (
-          <div key={p.id} className="flex items-center gap-2">
+          <li key={p.id} className="flex items-center gap-3 h-12 rounded-lg px-2 -mx-2 hover:bg-stone-50 transition-colors">
             <input
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/gif,image/webp"
               className="hidden"
-              ref={el => { fileInputRefs.current[p.id] = el }}
-              onChange={e => handleFileChange(p.id, e)}
+              ref={(el) => { fileInputRefs.current[p.id] = el }}
+              onChange={(e) => handleFileChange(p.id, e)}
             />
-            {p.avatar_path ? (
-              <img
-                src={`/static/avatars/${p.avatar_path}`}
-                alt={p.name}
-                className="w-8 h-8 rounded-full object-cover cursor-pointer hover:ring-2 ring-blue-400"
-                onClick={() => handleAvatarClick(p.id)}
-                title={t('clickToChangeAvatar')}
-              />
-            ) : (
-              <div
-                className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold cursor-pointer hover:ring-2 ring-blue-400"
-                style={{ backgroundColor: p.color }}
-                onClick={() => handleAvatarClick(p.id)}
-                title={t('clickToAddAvatar')}
-              >
-                {p.name[0]}
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => fileInputRefs.current[p.id]?.click()}
+              title={t(p.avatar_path ? 'clickToChangeAvatar' : 'clickToAddAvatar')}
+              aria-label={`${t(p.avatar_path ? 'clickToChangeAvatar' : 'clickToAddAvatar')}: ${p.name}`}
+              className="rounded-full hover:ring-2 ring-felt/40 transition-shadow"
+            >
+              <Avatar name={p.name} color={p.color} avatarPath={p.avatar_path} size="sm" />
+            </button>
+
             {editingId === p.id ? (
               <>
                 <input
                   type="text"
                   value={editName}
-                  onChange={e => setEditName(e.target.value)}
-                  className="flex-1 border rounded px-2 py-1 text-sm"
+                  onChange={(e) => setEditName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') saveEdit(p)
+                    if (e.key === 'Escape') { e.stopPropagation(); setEditingId(null) }
+                  }}
+                  aria-label={t('rename')}
+                  maxLength={100}
+                  className={`${inputClass} h-8 text-sm flex-1`}
                   autoFocus
-                  onKeyDown={e => e.key === 'Enter' && saveEdit(p.id)}
                 />
-                <button onClick={() => saveEdit(p.id)} className="text-green-600 text-sm">✓</button>
-                <button onClick={() => setEditingId(null)} className="text-gray-500 text-sm">✕</button>
+                <button onClick={() => saveEdit(p)} aria-label={t('save')} className={`${btn.ghost} text-up`}><Check size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+                <button onClick={() => setEditingId(null)} aria-label={t('cancel')} className={btn.ghost}><X size={16} strokeWidth={1.5} aria-hidden="true" /></button>
               </>
             ) : (
               <>
-                <span
-                  className="flex-1 cursor-pointer hover:text-blue-600"
-                  onClick={() => startEdit(p.id, p.name)}
+                <button
+                  type="button"
+                  className="flex-1 min-w-0 text-left truncate hover:text-felt"
+                  onClick={() => { setEditingId(p.id); setEditName(p.name) }}
                   title={t('clickToRename')}
                 >
                   {p.name}
-                </span>
+                </button>
+                <label className="relative overflow-hidden w-5 h-5 rounded-full cursor-pointer border border-stone-900/10 shrink-0" style={{ backgroundColor: colorDrafts[p.id] ?? p.color }} title={t('color')}>
+                  <span className="sr-only">{t('color')}: {p.name}</span>
+                  <input
+                    type="color"
+                    value={colorDrafts[p.id] ?? p.color}
+                    onChange={(e) => changeColor(p.id, e.target.value)}
+                    className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer"
+                  />
+                </label>
                 <button
-                  onClick={() => handleDelete(p.id)}
-                  className="text-red-500 hover:text-red-700 text-sm"
+                  onClick={() => requestDelete(p)}
+                  aria-label={`${t('remove')}: ${p.name}`}
+                  className={`${btn.ghost} hover:text-danger`}
                 >
-                  ✕
+                  <X size={16} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </>
             )}
-          </div>
+          </li>
         ))}
-      </div>
-      <div className="flex gap-2">
+      </ul>
+
+      <form onSubmit={handleAdd} className="flex gap-2">
         <input
           type="text"
           value={newName}
           onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
           placeholder={t('newPlayer')}
-          className="flex-1 border rounded px-3 py-2"
+          aria-label={t('newPlayer')}
+          maxLength={100}
+          className={`${inputClass} flex-1`}
         />
-        <input
-          type="color"
-          value={newColor}
-          onChange={e => setNewColor(e.target.value)}
-          className="w-10 h-10 border rounded cursor-pointer"
-        />
-        <button
-          onClick={() => addMutation.mutate()}
-          disabled={!newName.trim()}
-          className="px-4 py-2 bg-[#1C1C1E] text-white rounded-lg hover:opacity-90 disabled:opacity-50"
-        >
+        <label className="relative overflow-hidden w-10 h-10 rounded-lg cursor-pointer border border-stone-900/10 shrink-0" style={{ backgroundColor: newColor }} title={t('color')}>
+          <span className="sr-only">{t('color')}</span>
+          <input type="color" value={newColor} onChange={(e) => setNewColor(e.target.value)} className="absolute inset-0 w-full h-full p-0 border-0 opacity-0 cursor-pointer" />
+        </label>
+        <button type="submit" disabled={!newName.trim() || addMutation.isPending} className={btn.primary}>
           {t('add')}
         </button>
-      </div>
+      </form>
 
       <InlineFeedback message={error} tone="error" />
 
-      {players?.length === 0 && (
-        <p className="mt-2 text-sm text-gray-400">{t('noPlayers')}</p>
+      {pendingDelete && !pendingDelete.locked && (
+        <ConfirmModal
+          title={t('removePlayer')}
+          message={t('confirmRemovePlayer', { name: pendingDelete.player.name })}
+          confirmLabel={t('remove')}
+          onConfirm={() => confirmDelete()}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
-
-      {showAdminModal && (
-        <AdminModal onVerified={confirmDelete} onClose={() => { setShowAdminModal(false); setPendingDeleteId(null) }} />
+      {pendingDelete?.locked && (
+        <AdminModal
+          description={t('confirmRemovePlayerWithHistory', { name: pendingDelete.player.name })}
+          confirmLabel={t('remove')}
+          danger
+          onVerified={confirmDelete}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
     </div>
   )

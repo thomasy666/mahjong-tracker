@@ -1,17 +1,14 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { sessionsApi } from '../api/client'
+import { sessionsApi, type Session } from '../api/client'
 import { InlineFeedback } from './InlineFeedback'
+import { AdminModal } from './AdminModal'
+import { ConfirmModal } from './ConfirmModal'
 import { getErrorMessage } from '../api/errors'
-
-interface Session {
-  id: number
-  name: string
-  created_at: string
-  is_active: boolean
-  round_count: number
-}
+import { invalidateGameData } from '../lib/queries'
+import { btn, inputClass } from '../lib/buttons'
+import { X } from 'lucide-react'
 
 const SESSIONS_LIMIT = 5
 
@@ -23,17 +20,11 @@ export function SessionManager() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Session | null>(null)
 
   const { data: sessions = [] } = useQuery({ queryKey: ['sessions'], queryFn: sessionsApi.list })
 
-  const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['sessions'] })
-    queryClient.invalidateQueries({ queryKey: ['activeSession'] })
-    queryClient.invalidateQueries({ queryKey: ['players'] })
-    queryClient.invalidateQueries({ queryKey: ['rounds'] })
-    queryClient.invalidateQueries({ queryKey: ['standings'] })
-    queryClient.invalidateQueries({ queryKey: ['statistics'] })
-  }
+  const invalidateAll = () => invalidateGameData(queryClient)
 
   const createMutation = useMutation({
     mutationFn: sessionsApi.create,
@@ -48,7 +39,7 @@ export function SessionManager() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: sessionsApi.delete,
+    mutationFn: ({ id, code }: { id: number; code?: string }) => sessionsApi.delete(id, code),
     onSuccess: () => { invalidateAll(); setError(null) },
     onError: (err) => setError(getErrorMessage(err, t('deleteError'))),
   })
@@ -59,84 +50,87 @@ export function SessionManager() {
     onError: (err) => setError(getErrorMessage(err, t('saveError'))),
   })
 
-  const handleCreate = () => {
-    if (newName.trim()) createMutation.mutate(newName.trim())
+  const handleCreate = (e?: React.FormEvent) => {
+    e?.preventDefault()
+    if (newName.trim() && !createMutation.isPending) createMutation.mutate(newName.trim())
+  }
+
+  const rename = (s: Session) => {
+    const name = editName.trim()
+    if (!name || name === s.name) {
+      setEditingId(null)
+      return
+    }
+    if (!renameMutation.isPending) renameMutation.mutate({ id: s.id, name })
+  }
+
+  const confirmDelete = (code?: string) => {
+    if (!pendingDelete) return
+    deleteMutation.mutate({ id: pendingDelete.id, code })
+    setPendingDelete(null)
   }
 
   return (
     <div>
       {/* New session input */}
-      <div className="flex gap-2 mb-4">
+      <h3 className="text-sm font-medium text-stone-500 mb-3">{t('sessions')}</h3>
+      <form onSubmit={handleCreate} className="flex gap-2 mb-4">
         <input
           type="text"
           value={newName}
           onChange={(e) => { setNewName(e.target.value); if (error) setError(null) }}
-          onKeyDown={e => e.key === 'Enter' && handleCreate()}
           placeholder={t('newSessionName')}
-          className="flex-1 border rounded px-3 py-2"
+          aria-label={t('newSessionName')}
+          maxLength={100}
+          className={`${inputClass} flex-1`}
         />
-        <button
-          onClick={handleCreate}
-          disabled={!newName.trim() || createMutation.isPending}
-          className="px-4 py-2 bg-[#1C1C1E] text-white rounded-lg hover:opacity-90 disabled:opacity-50"
-        >
+        <button type="submit" disabled={!newName.trim() || createMutation.isPending} className={btn.primary}>
           {t('newSession')}
         </button>
-      </div>
+      </form>
 
       {/* Sessions list */}
       <div className="space-y-2">
         {sessions.length === 0 ? (
-          <div className="text-center text-gray-400 py-4">{t('noSavedSessions')}</div>
+          <div className="text-center text-stone-400 py-4">{t('noSavedSessions')}</div>
         ) : (
           <>
-            {(showAll ? sessions : sessions.slice(0, SESSIONS_LIMIT)).map((s: Session) => (
+            {(showAll ? sessions : sessions.slice(0, SESSIONS_LIMIT)).map((s) => (
               <div
                 key={s.id}
-                className={`flex items-center justify-between p-2 rounded ${
-                  s.is_active ? 'bg-gray-100 border border-gray-300' : 'bg-gray-50 hover:bg-gray-100'
+                className={`flex items-center justify-between gap-3 px-3 py-3 rounded-lg transition-colors ${
+                  s.is_active ? 'bg-felt/[0.06] ring-1 ring-felt/25' : 'bg-stone-50 hover:bg-stone-100'
                 }`}
               >
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   {editingId === s.id ? (
                     <input
                       type="text"
                       value={editName}
                       onChange={e => setEditName(e.target.value)}
                       onKeyDown={e => {
-                        if (e.key === 'Enter' && editName.trim()) {
-                          renameMutation.mutate({ id: s.id, name: editName.trim() })
-                        } else if (e.key === 'Escape') {
-                          setEditingId(null)
-                        }
+                        if (e.key === 'Enter') rename(s)
+                        else if (e.key === 'Escape') { e.stopPropagation(); setEditingId(null) }
                       }}
-                      onBlur={() => {
-                        if (editName.trim() && editName !== s.name) {
-                          renameMutation.mutate({ id: s.id, name: editName.trim() })
-                        } else {
-                          setEditingId(null)
-                        }
-                      }}
+                      onBlur={() => rename(s)}
+                      aria-label={t('rename')}
+                      maxLength={100}
                       autoFocus
-                      className="border rounded px-2 py-1 w-full"
+                      className={`${inputClass} h-8`}
                     />
                   ) : (
-                    <div
-                      className={`font-medium ${s.is_active ? 'cursor-pointer hover:text-gray-700' : ''}`}
-                      onClick={() => {
-                        if (s.is_active) {
-                          setEditingId(s.id)
-                          setEditName(s.name)
-                        }
-                      }}
-                      title={s.is_active ? t('clickToRename') : undefined}
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-left font-medium hover:text-felt"
+                      onClick={() => { setEditingId(s.id); setEditName(s.name) }}
+                      title={t('clickToRename')}
                     >
                       {s.name}
-                      {s.is_active && <span className="ml-2 text-xs text-gray-600">({t('currentSession')})</span>}
-                    </div>
+                      {s.is_active && <span className="ml-2 text-xs font-medium text-felt">{t('currentSession')}</span>}
+                    </button>
                   )}
-                  <div className="text-xs text-gray-500">
-                    {s.round_count} {t('rounds').toLowerCase()} • {new Date(s.created_at).toLocaleDateString()}
+                  <div className="text-xs text-stone-500">
+                    {t('roundCount', { count: s.round_count })} · {new Date(s.created_at).toLocaleDateString()}
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -144,19 +138,18 @@ export function SessionManager() {
                     <button
                       onClick={() => loadMutation.mutate(s.id)}
                       disabled={loadMutation.isPending}
-                      className="px-3 py-1 bg-[#1C1C1E] text-white text-sm rounded-lg hover:opacity-90"
+                      className={`${btn.secondary} h-8 px-3`}
                     >
                       {t('load')}
                     </button>
                   )}
                   <button
-                    onClick={() => {
-                      if (confirm(t('confirmDeleteSession'))) deleteMutation.mutate(s.id)
-                    }}
+                    onClick={() => setPendingDelete(s)}
                     disabled={deleteMutation.isPending}
-                    className="px-3 py-1 bg-red-500 text-white text-sm rounded hover:bg-red-600"
+                    aria-label={`${t('delete')}: ${s.name}`}
+                    className={`${btn.ghost} hover:text-danger`}
                   >
-                    ✕
+                    <X size={16} strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -164,7 +157,7 @@ export function SessionManager() {
             {sessions.length > SESSIONS_LIMIT && (
               <button
                 onClick={() => setShowAll(!showAll)}
-                className="w-full text-center text-sm text-gray-500 hover:text-gray-700 py-2"
+                className="w-full text-center text-sm text-stone-500 hover:text-stone-700 py-2"
               >
                 {showAll ? t('showLess') : t('showAll', { count: sessions.length - SESSIONS_LIMIT })}
               </button>
@@ -174,6 +167,25 @@ export function SessionManager() {
       </div>
 
       <InlineFeedback message={error} tone="error" />
+
+      {pendingDelete && pendingDelete.round_count === 0 && (
+        <ConfirmModal
+          title={t('deleteSession')}
+          message={t('confirmDeleteSession', { name: pendingDelete.name, count: 0 })}
+          confirmLabel={t('delete')}
+          onConfirm={() => confirmDelete()}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
+      {pendingDelete && pendingDelete.round_count > 0 && (
+        <AdminModal
+          description={t('confirmDeleteSession', { name: pendingDelete.name, count: pendingDelete.round_count })}
+          confirmLabel={t('delete')}
+          danger
+          onVerified={confirmDelete}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
     </div>
   )
 }

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { X } from 'lucide-react'
 
 interface DrawerProps {
   isOpen: boolean
@@ -22,10 +23,16 @@ export function Drawer({ isOpen, onClose, title, closeLabel = 'Close', children 
   const titleId = useId()
   const closeBtnRef = useRef<HTMLButtonElement>(null)
 
+  // Mount children only while open (and during the close animation), so
+  // closed drawers don't fetch or re-render their contents in the background.
+  const [mounted, setMounted] = useState(isOpen)
+  if (isOpen && !mounted) setMounted(true)
+
   // Escape to close.
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      // A modal or inline editor on top already handled this Escape.
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
     }
     if (isOpen) document.addEventListener('keydown', handleEsc)
     return () => document.removeEventListener('keydown', handleEsc)
@@ -77,9 +84,9 @@ export function Drawer({ isOpen, onClose, title, closeLabel = 'Close', children 
   }, [isOpen])
 
   return (
-    <div className={`fixed inset-0 z-50 transition-opacity duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+    <div className={`fixed inset-0 z-50 transition-opacity duration-300 ease-out ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-stone-950/40" onClick={onClose} aria-hidden="true" />
 
       {/* Single responsive panel: bottom sheet on mobile, side drawer on desktop.
           Always rendered (flex) so the slide animation works; when closed it is
@@ -90,17 +97,20 @@ export function Drawer({ isOpen, onClose, title, closeLabel = 'Close', children 
         aria-modal="true"
         aria-labelledby={titleId}
         inert={!isOpen || undefined}
+        onTransitionEnd={(e) => {
+          if (!isOpen && e.target === e.currentTarget && e.propertyName === 'transform') setMounted(false)
+        }}
         aria-hidden={!isOpen || undefined}
-        className={`absolute flex flex-col bg-white shadow-xl transition-transform duration-300 bottom-0 left-0 right-0 max-h-[70vh] rounded-t-2xl md:max-h-none md:rounded-none md:right-0 md:left-auto md:w-[400px] ${
+        className={`absolute flex flex-col bg-white shadow-[0_8px_24px_rgba(0,0,0,0.08)] transition-transform duration-300 ease-out bottom-0 left-0 right-0 max-h-[85dvh] rounded-t-2xl md:top-0 md:max-h-none md:rounded-none md:right-0 md:left-auto md:w-[400px] ${
           isOpen ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between p-4 border-b">
-          <div className="w-12 h-1 bg-gray-300 rounded-full absolute top-2 left-1/2 -translate-x-1/2 md:hidden" />
-          <h2 id={titleId} className="text-lg font-bold">{title}</h2>
-          <button ref={closeBtnRef} onClick={onClose} aria-label={closeLabel} className="p-2 hover:bg-gray-100 rounded-full">✕</button>
+        <div className="flex items-center justify-between h-14 px-5 border-b border-stone-900/[0.07]">
+          <div className="w-12 h-1 bg-stone-300 rounded-full absolute top-2 left-1/2 -translate-x-1/2 md:hidden" />
+          <h2 id={titleId} className="text-base font-semibold">{title}</h2>
+          <button ref={closeBtnRef} onClick={onClose} aria-label={closeLabel} className="w-8 h-8 inline-flex items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 hover:text-stone-900 transition-colors"><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{mounted && children}</div>
       </div>
     </div>
   )
