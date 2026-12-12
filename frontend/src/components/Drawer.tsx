@@ -8,6 +8,8 @@ interface DrawerProps {
   title: string
   /** Localized label for the close button. */
   closeLabel?: string
+  /** More room on desktop. */
+  wide?: boolean
   children: ReactNode
 }
 
@@ -19,7 +21,7 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
  * semantics: a unique labelled title, `inert`/`aria-hidden` when closed so
  * hidden controls can't receive focus, and a Tab trap with focus restoration.
  */
-export function Drawer({ isOpen, onClose, title, closeLabel = 'Close', children }: DrawerProps) {
+export function Drawer({ isOpen, onClose, title, closeLabel = 'Close', wide = false, children }: DrawerProps) {
   const titleId = useId()
   const closeBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -101,11 +103,11 @@ export function Drawer({ isOpen, onClose, title, closeLabel = 'Close', children 
           if (!isOpen && e.target === e.currentTarget && e.propertyName === 'transform') setMounted(false)
         }}
         aria-hidden={!isOpen || undefined}
-        className={`absolute flex flex-col bg-white shadow-[0_8px_24px_rgba(0,0,0,0.08)] transition-transform duration-300 ease-out bottom-0 left-0 right-0 max-h-[85dvh] rounded-t-2xl md:top-0 md:max-h-none md:rounded-none md:right-0 md:left-auto md:w-[400px] ${
+        className={`absolute flex flex-col bg-white shadow-[0_8px_24px_rgba(0,0,0,0.08)] transition-transform duration-300 ease-out bottom-0 left-0 right-0 max-h-[85dvh] rounded-t-2xl md:top-0 md:max-h-none md:rounded-none md:right-0 md:left-auto ${wide ? 'md:w-[520px]' : 'md:w-[400px]'} ${
           isOpen ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between h-14 px-5 border-b border-stone-900/[0.07]">
+        <div className="flex items-center justify-between h-14 shrink-0 px-5 border-b border-stone-900/[0.07]">
           <div className="w-12 h-1 bg-stone-300 rounded-full absolute top-2 left-1/2 -translate-x-1/2 md:hidden" />
           <h2 id={titleId} className="text-base font-semibold">{title}</h2>
           <button ref={closeBtnRef} onClick={onClose} aria-label={closeLabel} className="w-8 h-8 inline-flex items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 hover:text-stone-900 transition-colors"><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>

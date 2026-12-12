@@ -70,7 +70,7 @@ describe('ScoreInput recorder gating', () => {
       { id: 1, person_id: 1, name: 'Alice', color: '#000', avatar_path: null, score: 0 },
       { id: 2, person_id: 2, name: 'Bob', color: '#111', avatar_path: null, score: 0 },
     ])
-    mockCreate.mockResolvedValue({ id: 1, number: 1, recorder_id: 1, recorder_ip: null, events: null, created_at: '', scores: [], undo_token: 'tok' })
+    mockCreate.mockResolvedValue({ id: 1, number: 1, recorder_id: 1, recorder_ip: null, events: null, paid: [], created_at: '', scores: [], undo_token: 'tok' })
     seedStorage({ 'session:1': 1 })
 
     renderWithProviders(<ScoreInput />)

@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { RoundEvent } from '../lib/round'
-import { handName } from '../lib/rules'
+import { useHandName } from '../lib/rules'
 
 interface RoundEventsProps {
   events: RoundEvent[]
@@ -13,6 +13,7 @@ interface RoundEventsProps {
 /** The wins and payments of a round, in order. */
 export function RoundEvents({ events, nameOf, onRemove }: RoundEventsProps) {
   const { t } = useTranslation()
+  const handName = useHandName()
   return (
     <ol aria-label={t('thisRound')} className="border-t border-stone-900/[0.08] divide-y divide-stone-900/[0.06]">
       {events.map((e, i) => {
@@ -20,7 +21,7 @@ export function RoundEvents({ events, nameOf, onRemove }: RoundEventsProps) {
           e.source === 'all'
             ? t(e.kind === 'win' ? 'selfDrawn' : 'everyonePays')
             : t(e.kind === 'win' ? 'offDiscard' : 'paidBy', { name: nameOf(e.source) }),
-          ...e.hands.map((h) => handName(t, h) + (h.count > 1 ? ` ×${h.count}` : '')),
+          ...e.hands.map((h) => handName(h) + (h.count > 1 ? ` ×${h.count}` : '')),
         ]
         return (
           <li key={i} className="flex items-center gap-3 min-h-10 px-4 text-sm">

@@ -1,10 +1,10 @@
-from collections import Counter
+from collections import Counter, defaultdict
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from .. import models, schemas
+from .. import facts, models, schemas
 from ..context import (
     context_players, delete_context_rounds, delete_players, get_active_session_id, player_aggregates,
 )
@@ -79,30 +79,42 @@ def get_all_time_statistics(db: Session = Depends(get_db)):
     people = [
         schemas.AllTimePerson(
             id=p.id, name=p.name, color=p.color, rounds=rounds, total=total, sessions=sessions,
+            avatar_path=p.avatar_path,
             win_rate=round(wins / rounds * 100, 1), avg=round(total / rounds, 1), best=best, worst=worst,
         )
         for p, rounds, total, wins, best, worst, sessions in rows
     ]
     people.sort(key=lambda p: (-p.total, p.name))
 
-    person_of = dict(db.query(models.Player.id, models.Player.person_id))
+    person_of, seats = {}, defaultdict(list)
+    for player_id, person_id, session_id in db.query(
+        models.Player.id, models.Player.person_id, models.Player.session_id
+    ):
+        person_of[player_id] = person_id
+        seats[session_id].append(player_id)
     shown = {p.id for p in people}
     names = dict(db.query(models.Session.id, models.Session.name))
     numbers: Counter[int | None] = Counter()
-    tracked = []
-    for rid, session_id, events in db.query(
-        models.Round.id, models.Round.session_id, models.Round.events
-    ).order_by(models.Round.id):
-        numbers[session_id] += 1
-        mapped = [
-            {**e, "player": person_of[e["player"]], "source": person_of.get(e["source"], "all")}
-            for e in events or [] if person_of.get(e["player"]) in shown
-        ]
-        if mapped:
-            tracked.append(schemas.AllTimeRound(
-                id=rid, number=numbers[session_id], session_name=names.get(session_id), events=mapped,
-            ))
-    return schemas.AllTimeStatistics(people=people, rounds=tracked)
+    rounds = []
+    for r in db.query(models.Round).options(selectinload(models.Round.scores)).order_by(models.Round.id):
+        numbers[r.session_id] += 1
+        paid = facts.paid_rows(facts.round_transfers(r, seats[r.session_id]))
+        rounds.append(schemas.AllTimeRound(
+            id=r.id, number=numbers[r.session_id], session_id=r.session_id, session_name=names.get(r.session_id),
+            scores=[
+                {"player_id": person_of[s.player_id], "delta": s.delta}
+                for s in r.scores if person_of[s.player_id] in shown
+            ],
+            events=[
+                {**e, "player": person_of[e["player"]], "source": person_of.get(e["source"], "all")}
+                for e in r.events if person_of.get(e["player"]) in shown
+            ] if r.events else None,
+            paid=[
+                {"payer": person_of[p["payer"]], "receiver": person_of[p["receiver"]], "points": p["points"]}
+                for p in paid if {person_of[p["payer"]], person_of[p["receiver"]]} <= shown
+            ],
+        ))
+    return schemas.AllTimeStatistics(people=people, rounds=rounds)
 
 
 @router.post("/reset", dependencies=[Depends(require_admin)])

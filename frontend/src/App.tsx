@@ -5,7 +5,9 @@ import './i18n'
 import { sessionsApi } from './api/client'
 import { RemovedPlayers } from './components/RemovedPlayers'
 import { RecentRounds } from './components/RecentRounds'
-import { SessionStats } from './components/SessionStats'
+import { Standings } from './components/Standings'
+import { Tonight } from './components/Tonight'
+import { AskChat } from './components/AskChat'
 import { ScoreInput } from './components/ScoreInput'
 import { ScoreChart } from './components/ScoreChart'
 import { RoundHistory } from './components/RoundHistory'
@@ -16,14 +18,17 @@ import { SettingsContent } from './components/Settings'
 import { Drawer } from './components/Drawer'
 import { IconButton } from './components/IconButton'
 import { useLiveSync } from './hooks/useLiveSync'
+import { useAiEnabled } from './lib/ai'
 import { BarChart3, ChevronDown, History, Settings, Users } from 'lucide-react'
 
-type DrawerType = 'stats' | 'history' | 'players' | 'settings' | 'sessions' | null
+type DrawerType = 'history' | 'players' | 'settings' | 'sessions' | null
 
 function App() {
   const { t, i18n } = useTranslation()
   const [activeDrawer, setActiveDrawer] = useState<DrawerType>(null)
   const closeDrawer = useCallback(() => setActiveDrawer(null), [])
+  const [showStats, setShowStats] = useState(false)
+  const aiEnabled = useAiEnabled()
   useLiveSync()
 
   // Active session badge (also consumed by ScoreInput via the same query key).
@@ -45,6 +50,11 @@ function App() {
 
   const openDrawer = (drawer: DrawerType) => {
     setActiveDrawer((current) => (current === drawer ? null : drawer))
+  }
+
+  const toggleStats = (show: boolean) => {
+    setShowStats(show)
+    window.scrollTo(0, 0)
   }
 
   return (
@@ -69,46 +79,50 @@ function App() {
             <button onClick={toggleLang} className="hidden md:inline-flex items-center h-10 px-3 rounded-lg border border-stone-900/10 bg-white text-sm text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition-colors" aria-label="Toggle language">
               {i18n.language === 'en' ? '中文' : 'EN'}
             </button>
-            <IconButton icon={BarChart3} label={t('statistics')} isActive={activeDrawer === 'stats'} onClick={() => openDrawer('stats')} />
+            <IconButton icon={BarChart3} label={t('statistics')} isActive={showStats} onClick={() => toggleStats(!showStats)} />
             <IconButton icon={History} label={t('history')} isActive={activeDrawer === 'history'} onClick={() => openDrawer('history')} />
             <IconButton icon={Users} label={t('players')} isActive={activeDrawer === 'players'} onClick={() => openDrawer('players')} />
             <IconButton icon={Settings} label={t('settings')} isActive={activeDrawer === 'settings'} onClick={() => openDrawer('settings')} />
           </nav>
         </header>
 
-        {/* Main view: the board is the table, the night's chart and stats sit beside it. */}
-        <div className="grid gap-3 md:flex-1 md:min-h-0 md:grid-rows-[minmax(0,1fr)_auto] lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        {showStats && <main className="md:flex-1 md:min-h-0 md:overflow-y-auto"><Statistics onBack={() => toggleStats(false)} /></main>}
+
+        {/* Main view: the board is the table, the standings and the night's story sit beside it.
+            Only hidden behind the statistics, so a half-entered round stays as it is. */}
+        <div className={`${showStats ? 'hidden' : 'grid'} gap-3 md:flex-1 md:min-h-0 md:grid-rows-[minmax(0,1fr)_auto] lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px]`}>
           <div className="flex flex-col gap-3 md:min-h-0">
             <ScoreInput />
             <RecentRounds onShowAll={() => openDrawer('history')} />
             <RemovedPlayers />
           </div>
-          <aside className="flex flex-col gap-3 md:grid md:grid-cols-2 lg:flex lg:min-h-0 lg:overflow-y-auto">
-            <section className="flex flex-col lg:flex-1 bg-white rounded-xl border border-stone-900/[0.08] p-4">
-              <h2 className="mb-3 text-sm font-semibold text-stone-900">{t('chartTitle')}</h2>
-              <ScoreChart className="flex-1 min-h-[240px]" />
+          {/* Room at the bottom for the Ask button. */}
+          <aside className={`flex flex-col gap-3 md:grid md:grid-cols-2 lg:flex lg:min-h-0 lg:overflow-y-auto ${aiEnabled ? 'pb-16' : ''}`}>
+            <Standings />
+            <section className="flex flex-col lg:flex-1 lg:max-h-[420px] bg-white rounded-xl border border-stone-900/[0.08] p-4 pr-2">
+              <h2 className="text-sm font-semibold text-stone-900">{t('chartTitle')}</h2>
+              <ScoreChart className="flex-1 min-h-[180px]" />
             </section>
-            <SessionStats onShowAll={() => openDrawer('stats')} />
+            <Tonight onShowAll={() => toggleStats(true)} />
           </aside>
         </div>
       </div>
 
       {/* Drawers */}
-      <Drawer isOpen={activeDrawer === 'stats'} onClose={closeDrawer} title={t('statistics')} closeLabel={t('close')}>
-        <Statistics />
-      </Drawer>
       <Drawer isOpen={activeDrawer === 'history'} onClose={closeDrawer} title={t('history')} closeLabel={t('close')}>
         <RoundHistory />
       </Drawer>
       <Drawer isOpen={activeDrawer === 'players'} onClose={closeDrawer} title={t('players')} closeLabel={t('close')}>
         <PlayerManager />
       </Drawer>
-      <Drawer isOpen={activeDrawer === 'settings'} onClose={closeDrawer} title={t('settings')} closeLabel={t('close')}>
+      <Drawer isOpen={activeDrawer === 'settings'} onClose={closeDrawer} title={t('settings')} closeLabel={t('close')} wide>
         <SettingsContent onClose={closeDrawer} />
       </Drawer>
       <Drawer isOpen={activeDrawer === 'sessions'} onClose={closeDrawer} title={t('sessions')} closeLabel={t('close')}>
         <SessionManager onSwitched={closeDrawer} />
       </Drawer>
+
+      <AskChat />
     </div>
   )
 }

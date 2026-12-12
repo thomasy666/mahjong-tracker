@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session, selectinload
 
-from .. import models, schemas
+from .. import facts, models, schemas
 from ..context import context_players, get_active_session_id, in_context
 from ..database import get_db
 from ..security import check_admin_code, header_code, issue_undo_token, require_admin, use_undo_token
@@ -11,13 +11,18 @@ from ..security import check_admin_code, header_code, issue_undo_token, require_
 router = APIRouter(prefix="/api/rounds", tags=["rounds"])
 
 
-def _to_schema(r: models.Round, number: int) -> schemas.Round:
+def _to_schema(r: models.Round, number: int, seated: list[int]) -> schemas.Round:
     return schemas.Round(
         id=r.id, number=number, recorder_id=r.recorder_id, recorder_ip=r.recorder_ip,
         created_at=r.created_at, events=r.events,
+        paid=facts.paid_rows(facts.round_transfers(r, seated)),
         scores=[schemas.RoundScore(player_id=s.player_id, player_name=s.player.name, delta=s.delta)
                 for s in r.scores],
     )
+
+
+def _seated(db: Session, session_id: int | None) -> list[int]:
+    return [p.id for p in context_players(db, session_id, include_removed=True)]
 
 
 def _context_rounds(db: Session, session_id: int | None):
@@ -35,7 +40,8 @@ def list_rounds(db: Session = Depends(get_db)):
         .all()
     )
     total = len(rounds)
-    return [_to_schema(r, total - i) for i, r in enumerate(rounds)]
+    seated = _seated(db, session_id)
+    return [_to_schema(r, total - i, seated) for i, r in enumerate(rounds)]
 
 
 def _validate_scores(scores: list[schemas.RoundScoreCreate], allowed_ids: set[int]) -> None:
@@ -96,7 +102,7 @@ def create_round(round_data: schemas.RoundCreate, request: Request, db: Session 
     db.refresh(db_round)
     number = _context_rounds(db, session_id).count()
     return schemas.RoundCreated(
-        **_to_schema(db_round, number).model_dump(), undo_token=issue_undo_token(db_round.id),
+        **_to_schema(db_round, number, _seated(db, session_id)).model_dump(), undo_token=issue_undo_token(db_round.id),
     )
 
 
@@ -117,7 +123,7 @@ def update_round(round_id: int, data: schemas.RoundUpdate, db: Session = Depends
     db.commit()
     db.refresh(round_obj)
     number = _context_rounds(db, session_id).filter(models.Round.id <= round_id).count()
-    return _to_schema(round_obj, number)
+    return _to_schema(round_obj, number, _seated(db, session_id))
 
 
 @router.delete("/{round_id}")

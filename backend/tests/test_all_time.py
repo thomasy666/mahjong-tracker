@@ -51,3 +51,23 @@ def test_breaking_even_counts_as_a_round(client):
     # Leaving the zero out when correcting is not a change of scores.
     same = {"scores": [{"player_id": ben["id"], "delta": 3}, {"player_id": ann["id"], "delta": -3}]}
     assert client.put(f"/api/rounds/{rid}", json=same, headers=ADMIN).json()["events"]
+
+
+def test_who_paid_whom_with_and_without_wins(client):
+    """Scores typed by hand tell who paid only with one winner or one loser."""
+    ids = [client.post("/api/players", json={"name": n}).json() for n in ("Ben", "Ann", "Dee", "Cal")]
+    ben, ann, dee, cal = (p["id"] for p in ids)
+
+    def record(scores, events=None):
+        body = {"scores": [{"player_id": k, "delta": v} for k, v in scores.items()], "events": events}
+        return {(p["payer"], p["receiver"]): p["points"] for p in client.post("/api/rounds", json=body).json()["paid"]}
+
+    assert record({ben: 6, ann: -2, dee: -4}) == {(ann, ben): 2, (dee, ben): 4}
+    assert record({ben: 1, ann: 5, dee: -6}) == {(dee, ben): 1, (dee, ann): 5}
+    assert record({ben: 3, ann: 3, dee: -2, cal: -4}) == {}
+    assert record({ben: 2, ann: -2}, [_win(ben, ann, 2)]) == {(ann, ben): 2}
+
+    rounds = client.get("/api/game/all-time").json()["rounds"]
+    assert [r["events"] is None for r in rounds] == [True, True, True, False]
+    assert rounds[0]["paid"][0] == {"payer": ids[1]["person_id"], "receiver": ids[0]["person_id"], "points": 2}
+    assert rounds[0]["scores"][0] == {"player_id": ids[0]["person_id"], "delta": 6}

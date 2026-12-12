@@ -1,11 +1,23 @@
 import { useQuery } from '@tanstack/react-query'
-import type { TFunction } from 'i18next'
-import { rulesApi } from '../api/client'
+import { useTranslation } from 'react-i18next'
+import { rulesApi, type HandRule, type Language } from '../api/client'
 
 /** House rules are shared by every device, so pick up changes made elsewhere. */
 export function useRules() {
   return useQuery({ queryKey: ['rules'], queryFn: rulesApi.get, refetchInterval: 15_000 })
 }
 
-/** Built-in hands have no stored name and are translated; added ones keep theirs. */
-export const handName = (t: TFunction, hand: { id: string; name: string }) => hand.name || t(`hand.${hand.id}`)
+/** Hands that come with the app; unless renamed, they are translated by id. */
+const BUILT_IN = new Set(['triplets', 'flush', 'sevenPairs', 'kong', 'kongWin', 'flower', 'singleWait', 'plain'])
+export const isBuiltIn = (hand: { id: string }) => BUILT_IN.has(hand.id)
+
+/** Names hands in the app's language, also ones recorded under their other name. */
+export function useHandName() {
+  const { t, i18n } = useTranslation()
+  const { data: rules } = useRules()
+  const language: Language = i18n.language === 'zh' ? 'zh' : 'en'
+  return (hand: Pick<HandRule, 'id' | 'name' | 'translations'>) => {
+    const known = hand.translations ?? rules?.hands.find((h) => h.id === hand.id)?.translations
+    return known?.[language] || (isBuiltIn(hand) ? t(`hand.${hand.id}`) : hand.name)
+  }
+}

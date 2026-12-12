@@ -1,4 +1,5 @@
 import type { HandRule, HouseRules } from '../api/client'
+import { isBuiltIn } from './rules'
 
 const hand = (id: string, points: number, options: Partial<HandRule> = {}): HandRule =>
   ({ id, name: '', points, repeats: false, doubles: false, never_doubled: false, ...options })
@@ -16,8 +17,8 @@ export const RULE_PRESETS: { id: 'standard' | 'sichuan' | 'simple'; rules: House
         hand('sevenPairs', 3),
         hand('kong', 1, { repeats: true }),
         hand('kongWin', 0, { doubles: true }),
-        hand('flower', 1, { name: '花牌', repeats: true, never_doubled: true }),
-        hand('singleWait', 1, { name: '大吊车' }),
+        hand('flower', 1, { repeats: true, never_doubled: true }),
+        hand('singleWait', 1),
       ],
     },
   },
@@ -41,9 +42,15 @@ export const RULE_PRESETS: { id: 'standard' | 'sichuan' | 'simple'; rules: House
   },
 ]
 
-const signature = (r: HouseRules) => JSON.stringify([
+const values = (r: HouseRules) => JSON.stringify([
   r.base, r.self_drawn, r.max_points, r.pay_rule,
-  r.hands.map((h) => [h.id, h.name, h.doubles ? Math.max(h.points, 1) : h.points, h.repeats, h.doubles, h.never_doubled]),
+  r.hands.map((h) => [h.id, h.doubles ? Math.max(h.points, 1) : h.points, h.repeats, h.doubles, h.never_doubled]),
 ])
 
-export const sameRules = (a: HouseRules, b: HouseRules) => signature(a) === signature(b)
+/** Whether two sets of rules score the same, whatever their hands are called. */
+export const sameRules = (a: HouseRules, b: HouseRules) => values(a) === values(b)
+
+const names = (r: HouseRules) =>
+  JSON.stringify(r.hands.map((h) => [isBuiltIn(h) ? '' : h.name, h.translations?.en, h.translations?.zh]))
+
+export const sameNames = (a: HouseRules, b: HouseRules) => names(a) === names(b)

@@ -21,6 +21,8 @@ export interface WonRound {
 
 export const PLAIN = 'plain'
 
+export type HandStatistics = ReturnType<typeof handStats>
+
 /** How everyone wins, from the rounds that recorded it. */
 export function handStats(rounds: WonRound[]) {
   const players = new Map<number, PlayerHands>()

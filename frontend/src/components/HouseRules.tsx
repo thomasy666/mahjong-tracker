@@ -1,23 +1,31 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Plus, X } from 'lucide-react'
-import { rulesApi, type HandRule, type HouseRules as Rules } from '../api/client'
+import { ChevronDown, Plus, Trash2 } from 'lucide-react'
+import { aiApi, rulesApi, type HandRule, type HouseRules as Rules, type Language } from '../api/client'
 import { getErrorMessage } from '../api/errors'
+import { useAiEnabled } from '../lib/ai'
 import { btn, inputClass } from '../lib/buttons'
-import { RULE_PRESETS, sameRules } from '../lib/rulePresets'
-import { handName, useRules } from '../lib/rules'
+import { multiplier } from '../lib/round'
+import { ruleExamples } from '../lib/ruleExample'
+import { RULE_PRESETS, sameNames, sameRules } from '../lib/rulePresets'
+import { isBuiltIn, useHandName, useRules } from '../lib/rules'
 import { Segmented } from './Segmented'
+import { Stepper } from './Stepper'
 
-const toInt = (value: string) => Math.min(Math.max(Number.parseInt(value, 10) || 0, 0), 1000)
+const heading = 'mt-6 mb-1 text-sm font-medium text-stone-500'
+const row = 'flex items-center justify-between gap-3 min-h-14'
 
 /** What each kind of hand is worth and who pays. Saved for every device. */
 export function HouseRules() {
   const { t } = useTranslation()
+  const handName = useHandName()
+  const aiEnabled = useAiEnabled()
   const queryClient = useQueryClient()
   const { data: saved, isError } = useRules()
   // Unsaved edits; null while nothing was changed.
   const [draft, setDraft] = useState<Rules | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
   const rules = draft ?? saved
 
@@ -26,30 +34,68 @@ export function HouseRules() {
     onSuccess: (next) => {
       queryClient.setQueryData(['rules'], next)
       setDraft(null)
+      setOpenId(null)
     },
+  })
+
+  // Fills in the other language of an added hand, unless someone already typed it.
+  const translate = useMutation({
+    mutationFn: ({ name }: { id: string; name: string }) => aiApi.handName(name),
+    onSuccess: (found, { id }) => setDraft((current) => current && {
+      ...current,
+      hands: current.hands.map((h) => (h.id === id ? { ...h, translations: { ...found, ...h.translations } } : h)),
+    }),
   })
 
   if (!rules) return <p className="text-sm text-stone-500">{t(isError ? 'loadError' : 'loading')}</p>
 
   const change = (patch: Partial<Rules>) => {
     save.reset()
-    setDraft({ ...rules, ...patch })
+    const next = { ...rules, ...patch }
+    // Back to how it was saved means there is nothing to save.
+    setDraft(saved && sameRules(next, saved) && sameNames(next, saved) ? null : next)
   }
   const changeHand = (id: string, patch: Partial<HandRule>) =>
     change({ hands: rules.hands.map((h) => (h.id === id ? { ...h, ...patch } : h)) })
+
+  const applyPreset = (preset: Rules) => change({
+    ...preset,
+    // Renamed hands keep their names.
+    hands: preset.hands.map((h) => ({ ...h, translations: rules.hands.find((o) => o.id === h.id)?.translations })),
+  })
 
   const addHand = (e: React.FormEvent) => {
     e.preventDefault()
     const name = newName.trim()
     if (!name) return
-    change({ hands: [...rules.hands, { id: `custom-${Date.now()}`, name, points: 1, repeats: false, doubles: false, never_doubled: false }] })
+    const id = `custom-${Date.now()}`
+    const language: Language = /\p{Script=Han}/u.test(name) ? 'zh' : 'en'
+    if (aiEnabled) translate.mutate({ id, name })
+    change({ hands: [...rules.hands, { id, name, translations: { [language]: name }, points: 1, repeats: false, doubles: false, never_doubled: false }] })
     setNewName('')
+    setOpenId(id)
   }
+
+  const adds = rules.hands.filter((h) => !h.doubles)
+  const multiplies = rules.hands.filter((h) => h.doubles)
+  const examples = ruleExamples(rules, rules.hands.find((h) => h.id === openId))
+
+  const line = (hand: HandRule) => (
+    <HandLine
+      key={hand.id}
+      hand={hand}
+      canDouble={multiplies.length > 0}
+      open={hand.id === openId}
+      onToggle={() => setOpenId(hand.id === openId ? null : hand.id)}
+      onChange={(patch) => changeHand(hand.id, patch)}
+      onRemove={() => change({ hands: rules.hands.filter((h) => h.id !== hand.id) })}
+    />
+  )
 
   return (
     <div>
-      <div role="group" aria-label={t('presets')} className="mb-4">
-        <p className="mb-2 text-sm text-stone-700">{t('presets')}</p>
+      <div role="group" aria-label={t('presets')}>
+        <p className="mb-2 text-sm font-medium text-stone-500">{t('presets')}</p>
         <div className="flex flex-wrap gap-2">
           {RULE_PRESETS.map((preset) => {
             const isCurrent = sameRules(preset.rules, rules)
@@ -58,8 +104,8 @@ export function HouseRules() {
                 key={preset.id}
                 type="button"
                 aria-pressed={isCurrent}
-                onClick={() => change(preset.rules)}
-                className={`h-9 px-3 rounded-lg border text-sm transition-colors ${
+                onClick={() => { applyPreset(preset.rules); setOpenId(null) }}
+                className={`h-10 px-3.5 rounded-lg border text-sm transition-colors ${
                   isCurrent ? 'bg-felt border-felt text-[#fff]' : 'bg-white border-stone-900/10 text-stone-700 hover:bg-stone-100'
                 }`}
               >
@@ -68,108 +114,50 @@ export function HouseRules() {
             )
           })}
         </div>
-        <p className="mt-2 text-xs text-stone-500">{t('presetsHint')}</p>
       </div>
-      <NumberRow label={t('basicWin')} value={rules.base} onChange={(base) => change({ base })} />
-      <NumberRow label={t('selfDrawnBonus')} value={rules.self_drawn} onChange={(self_drawn) => change({ self_drawn })} />
 
-      <ul aria-label={t('handGroup')} className="my-2 py-2 border-y border-stone-900/[0.08]">
-        {rules.hands.map((hand) => {
-          const name = handName(t, hand)
-          return (
-            <li key={hand.id} className="flex items-center gap-2 min-h-11">
-              <span className="min-w-0 flex-1 text-sm text-stone-700">{name}</span>
-              <label className="flex items-center gap-1.5 text-xs text-stone-500">
-                <input
-                  type="checkbox"
-                  checked={hand.repeats}
-                  onChange={(e) => changeHand(hand.id, { repeats: e.target.checked })}
-                  aria-label={t('repeatsFor', { name })}
-                  className="accent-felt"
-                />
-                {t('repeats')}
-              </label>
-              <button
-                type="button"
-                aria-pressed={hand.doubles}
-                aria-label={t('doublesFor', { name })}
-                onClick={() => changeHand(hand.id, { doubles: !hand.doubles, points: 1 })}
-                className={`shrink-0 w-9 h-9 rounded-lg border text-sm font-medium tabular-nums transition-colors ${
-                  hand.doubles ? 'bg-felt border-felt text-[#fff]' : 'bg-white border-stone-900/10 text-stone-500 hover:bg-stone-100'
-                }`}
-              >
-                ×
-              </button>
-              {hand.doubles
-                ? (
-                  <select
-                    value={Math.max(hand.points, 1)}
-                    onChange={(e) => changeHand(hand.id, { points: Number(e.target.value) })}
-                    aria-label={name}
-                    className={`${inputClass} !w-16 !h-9 !px-2 shrink-0 tabular-nums`}
-                  >
-                    {[...new Set([1, 2, 3, Math.max(hand.points, 1)])].map((n) => <option key={n} value={n}>×{2 ** n}</option>)}
-                  </select>
-                )
-                : <PointsInput label={name} value={hand.points} onChange={(points) => changeHand(hand.id, { points })} />}
-              <button
-                type="button"
-                onClick={() => change({ hands: rules.hands.filter((h) => h.id !== hand.id) })}
-                aria-label={t('removeHand', { name })}
-                className="shrink-0 w-8 h-9 -mr-2 flex items-center justify-center rounded-md text-stone-400 hover:bg-stone-100 hover:text-stone-900 transition-colors"
-              >
-                <X size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </li>
-          )
-        })}
-        <li>
-          <form onSubmit={addHand} className="flex gap-2 mt-2">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              maxLength={40}
-              placeholder={t('newHand')}
-              aria-label={t('newHand')}
-              className={inputClass}
-            />
-            <button type="submit" disabled={!newName.trim()} className={`${btn.secondary} shrink-0`}>
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />{t('add')}
-            </button>
-          </form>
-        </li>
-      </ul>
+      <h3 className={heading}>{t('everyWin')}</h3>
+      <div className={row}>
+        <span className="text-sm text-stone-900">{t('basicWin')}</span>
+        <Stepper label={t('basicWin')} value={rules.base} onChange={(base) => change({ base })} />
+      </div>
+      <div className={row}>
+        <span className="text-sm text-stone-900">{t('selfDrawnBonus')}</span>
+        <Stepper label={t('selfDrawnBonus')} value={rules.self_drawn} onChange={(self_drawn) => change({ self_drawn })} />
+      </div>
 
-      {rules.hands.some((h) => h.doubles) && rules.hands.some((h) => !h.doubles) && (
-        <div role="group" aria-label={t('neverDoubled')} className="py-2">
-          <p className="mb-2 text-sm text-stone-700">{t('neverDoubled')}</p>
-          <div className="flex flex-wrap gap-2">
-            {rules.hands.filter((h) => !h.doubles).map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                aria-pressed={h.never_doubled}
-                onClick={() => changeHand(h.id, { never_doubled: !h.never_doubled })}
-                className={`h-8 px-2.5 rounded-md border text-xs transition-colors ${
-                  h.never_doubled ? 'bg-felt border-felt text-[#fff]' : 'bg-white border-stone-900/10 text-stone-600 hover:bg-stone-100'
-                }`}
-              >
-                {handName(t, h)}
-              </button>
-            ))}
-          </div>
-        </div>
+      {adds.length > 0 && (
+        <>
+          <h3 className={heading}>{t('addsPoints')}</h3>
+          <ul aria-label={t('addsPoints')}>{adds.map(line)}</ul>
+        </>
       )}
-      <NumberRow
-        label={t('maxPoints')}
-        value={rules.max_points}
-        placeholder={t('noLimit')}
-        onChange={(n) => change({ max_points: n || null })}
-      />
-      <div className="flex items-center justify-between gap-3 min-h-11">
-        <span className="text-sm text-stone-700">{t('payRule')}</span>
+      {multiplies.length > 0 && (
+        <>
+          <h3 className={heading}>{t('multiplies')}</h3>
+          <ul aria-label={t('multiplies')}>{multiplies.map(line)}</ul>
+        </>
+      )}
+      <form onSubmit={addHand} className="flex gap-2 mt-3">
+        <input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          maxLength={40}
+          placeholder={t('newHand')}
+          aria-label={t('newHand')}
+          className={`${inputClass} !h-11`}
+        />
+        <button type="submit" disabled={!newName.trim()} className={`${btn.secondary} !h-11 shrink-0`}>
+          <Plus size={16} strokeWidth={1.5} aria-hidden="true" />{t('add')}
+        </button>
+      </form>
+
+      <h3 className={heading}>{t('paying')}</h3>
+      <div className={row}>
+        <span className="text-sm text-stone-900">{t('payRule')}</span>
         <Segmented<Rules['pay_rule']>
           label={t('payRule')}
+          large
           value={rules.pay_rule}
           onChange={(pay_rule) => change({ pay_rule })}
           options={[
@@ -179,47 +167,134 @@ export function HouseRules() {
         />
       </div>
       <p className="text-xs text-stone-500">{t(rules.pay_rule === 'discarder' ? 'payRuleDiscarderHint' : 'payRuleSharedHint')}</p>
+      <div className={`${row} mt-2`}>
+        <span className="text-sm text-stone-900">{t('maxPoints')}</span>
+        <Stepper
+          label={t('maxPoints')}
+          value={rules.max_points ?? 0}
+          placeholder={t('noLimit')}
+          onChange={(n) => change({ max_points: n || null })}
+        />
+      </div>
 
-      {draft && (
-        <div className="flex items-center justify-end gap-2 mt-4">
-          {save.isError && <p role="alert" className="mr-auto text-sm text-danger">{getErrorMessage(save.error, t('saveError'))}</p>}
-          <button type="button" onClick={() => { setDraft(null); save.reset() }} className={btn.secondary}>{t('cancel')}</button>
-          <button type="button" onClick={() => save.mutate(draft)} disabled={save.isPending} className={btn.primary}>{t('saveRules')}</button>
+      {/* Stays in view, so every change shows what it does to a real win. */}
+      <div className="sticky -bottom-5 -mx-5 mt-6 px-5 pt-3 pb-4 bg-white border-t border-stone-900/10">
+        <p className="text-xs text-stone-500">{t('example')}</p>
+        <ul aria-label={t('example')} aria-live="polite">
+          {examples.map(({ hands, points }, i) => (
+            <li key={i} className="flex items-baseline justify-between gap-4 mt-1 text-sm">
+              <span className="text-stone-700">{hands.map((h) => handName(h)).join(' + ') || t('hand.plain')}</span>
+              <span className="shrink-0 font-medium text-stone-900 tabular-nums">
+                {rules.pay_rule === 'discarder'
+                  ? t('discarderPays', { points })
+                  : t('everyonePaysExample', { points, double: points * 2 })}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {draft && (
+          <div className="flex flex-wrap items-center justify-end gap-2 mt-3">
+            <p role={save.isError ? 'alert' : undefined} className={`mr-auto text-xs ${save.isError ? 'text-danger' : 'text-stone-500'}`}>
+              {save.isError ? getErrorMessage(save.error, t('saveError')) : t('pastRoundsStay')}
+            </p>
+            <button type="button" onClick={() => { setDraft(null); save.reset() }} className={btn.secondary}>{t('cancel')}</button>
+            <button type="button" onClick={() => save.mutate(draft)} disabled={save.isPending || translate.isPending} className={btn.primary}>{t('saveRules')}</button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface HandLineProps {
+  hand: HandRule
+  /** Whether any hand multiplies, so being left out of that means something. */
+  canDouble: boolean
+  open: boolean
+  onToggle: () => void
+  onChange: (patch: Partial<HandRule>) => void
+  onRemove: () => void
+}
+
+/** One rule as a plain line, which opens to edit it. */
+function HandLine({ hand, canDouble, open, onToggle, onChange, onRemove }: HandLineProps) {
+  const { t, i18n } = useTranslation()
+  const handName = useHandName()
+  const name = handName(hand)
+  // Its name until someone changes it; clearing the field brings it back.
+  const usual = (lang: Language) => (isBuiltIn(hand) ? i18n.getFixedT(lang)(`hand.${hand.id}`) : '')
+  const worth = hand.doubles ? `×${multiplier(hand)}` : `+${hand.points}`
+
+  return (
+    <li className="border-b border-stone-900/[0.06]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="w-full flex items-center gap-3 min-h-12 py-2 text-left"
+      >
+        <span className="min-w-0 flex-1 text-sm text-stone-900">{name}</span>
+        <span className="text-sm text-stone-500">
+          {!hand.doubles && hand.never_doubled && canDouble && <>{t('neverDoubled')} · </>}
+          <span className="font-medium text-stone-900 tabular-nums">{hand.repeats ? t('worthEach', { worth }) : worth}</span>
+        </span>
+        <ChevronDown
+          size={16} strokeWidth={1.5} aria-hidden="true"
+          className={`shrink-0 text-stone-400 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {open && (
+        <div className="mb-3 px-4 py-2 rounded-lg bg-stone-50 border border-stone-900/[0.06]">
+          <div className="grid grid-cols-2 gap-3 py-2">
+            {(['en', 'zh'] as const).map((lang) => (
+              <label key={lang} className="text-xs text-stone-500">
+                {t(lang === 'en' ? 'nameInEnglish' : 'nameInChinese')}
+                <input
+                  value={hand.translations?.[lang] ?? usual(lang)}
+                  maxLength={40}
+                  placeholder={usual(lang) || hand.name}
+                  onChange={(e) => onChange({ translations: { ...hand.translations, [lang]: e.target.value } })}
+                  className={`${inputClass} !h-11 mt-1 text-sm`}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <Segmented<'adds' | 'multiplies'>
+              label={t('howItCounts', { name })}
+              large
+              value={hand.doubles ? 'multiplies' : 'adds'}
+              onChange={(kind) => onChange({ doubles: kind === 'multiplies', points: 1 })}
+              options={[{ value: 'adds', label: t('addsPoints') }, { value: 'multiplies', label: t('multiplies') }]}
+            />
+            {hand.doubles
+              ? (
+                <Stepper
+                  label={name} min={1} max={10}
+                  value={Math.max(hand.points, 1)} display={`×${multiplier(hand)}`}
+                  onChange={(points) => onChange({ points })}
+                />
+              )
+              : <Stepper label={name} value={hand.points} onChange={(points) => onChange({ points })} />}
+          </div>
+          <Check label={t('repeatsLabel')} checked={hand.repeats} onChange={(repeats) => onChange({ repeats })} />
+          {!hand.doubles && canDouble && (
+            <Check label={t('neverDoubledLabel')} checked={hand.never_doubled} onChange={(never_doubled) => onChange({ never_doubled })} />
+          )}
+          <button type="button" onClick={onRemove} aria-label={t('removeHand', { name })} className={`${btn.ghost} !h-11 -ml-2 hover:!text-danger`}>
+            <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />{t('removeRule')}
+          </button>
         </div>
       )}
-    </div>
+    </li>
   )
 }
 
-interface PointsInputProps {
-  label: string
-  value: number | null
-  placeholder?: string
-  onChange: (value: number) => void
-}
-
-function PointsInput({ label, value, placeholder = '0', onChange }: PointsInputProps) {
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <input
-      type="number"
-      min="0"
-      max="1000"
-      step="1"
-      inputMode="numeric"
-      aria-label={label}
-      value={value || ''}
-      placeholder={placeholder}
-      onChange={(e) => onChange(toInt(e.target.value))}
-      className={`${inputClass} ${placeholder === '0' ? '!w-16' : '!w-24'} !h-9 shrink-0 text-right tabular-nums`}
-    />
-  )
-}
-
-function NumberRow(props: PointsInputProps) {
-  return (
-    <div className="flex items-center justify-between gap-3 min-h-11">
-      <span className="text-sm text-stone-700">{props.label}</span>
-      <PointsInput {...props} />
-    </div>
+    <label className="flex items-center gap-3 min-h-11 text-sm text-stone-700">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="w-5 h-5 accent-felt" />
+      {label}
+    </label>
   )
 }

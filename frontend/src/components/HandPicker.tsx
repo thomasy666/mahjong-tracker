@@ -2,7 +2,7 @@ import { Minus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { HandRule } from '../api/client'
 import { multiplier, type HandCounts } from '../lib/round'
-import { handName } from '../lib/rules'
+import { useHandName } from '../lib/rules'
 
 interface HandPickerProps {
   hands: HandRule[]
@@ -13,11 +13,12 @@ interface HandPickerProps {
 /** Tap what was in the winning hand. Things that can repeat count up with each tap. */
 export function HandPicker({ hands, counts, onChange }: HandPickerProps) {
   const { t } = useTranslation()
+  const handName = useHandName()
   return (
     <div role="group" aria-label={t('handGroup')} className="flex flex-wrap gap-2">
       {hands.map((hand) => {
         const count = counts[hand.id] ?? 0
-        const name = handName(t, hand)
+        const name = handName(hand)
         const set = (n: number) => onChange({ ...counts, [hand.id]: n })
         return (
           <div

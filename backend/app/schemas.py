@@ -74,6 +74,7 @@ class AllTimePerson(Statistic):
     """Ids here and in AllTimeRound are person ids, shared by every session."""
     sessions: int
     total: int
+    avatar_path: str | None
 
 
 class RoundScoreCreate(BaseModel):
@@ -115,6 +116,12 @@ class RoundScore(BaseModel):
     delta: int
 
 
+class Paid(BaseModel):
+    payer: int
+    receiver: int
+    points: int
+
+
 class Round(BaseModel):
     id: int
     number: int
@@ -123,18 +130,28 @@ class Round(BaseModel):
     created_at: datetime
     scores: list[RoundScore]
     events: list[RoundEvent] | None = None
+    # Who paid whom; empty when the scores alone don't tell.
+    paid: list[Paid] = []
+
+
+class PersonScore(BaseModel):
+    player_id: int
+    delta: int
 
 
 class AllTimeRound(BaseModel):
     id: int
     number: int
+    session_id: int | None
     session_name: str | None
-    events: list[RoundEvent]
+    scores: list[PersonScore]
+    events: list[RoundEvent] | None
+    paid: list[Paid]
 
 
 class AllTimeStatistics(BaseModel):
     people: list[AllTimePerson]
-    # Only rounds that recorded their wins.
+    # Oldest first.
     rounds: list[AllTimeRound]
 
 
@@ -172,11 +189,17 @@ class Session(BaseModel):
     revision: str = ""
 
 
+Language = Literal["en", "zh"]
+HandName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
+
+
 class HandRule(BaseModel):
     """Something in a winning hand that adds points, e.g. all one suit or a flower."""
     id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
     # Empty for the built-in ids, which the UI names in the chosen language.
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""
+    name: HandName = ""
+    # What an added hand is called in each language; `name` is used where one is missing.
+    translations: dict[Language, HandName] = Field(default_factory=dict)
     points: int = Field(ge=0, le=1000)
     # Can occur several times in one hand, adding the points each time.
     repeats: bool = False
@@ -201,8 +224,8 @@ def _default_hands() -> list[HandRule]:
         HandRule(id="sevenPairs", points=3),
         HandRule(id="kong", points=1, repeats=True),
         HandRule(id="kongWin", points=0, doubles=True),
-        HandRule(id="flower", name="花牌", points=1, repeats=True, never_doubled=True),
-        HandRule(id="singleWait", name="大吊车", points=1),
+        HandRule(id="flower", points=1, repeats=True, never_doubled=True),
+        HandRule(id="singleWait", points=1),
     ]
 
 
@@ -222,15 +245,8 @@ class HouseRules(BaseModel):
         return self
 
 
-Language = Literal["en", "zh"]
-
-
 class AiStatus(BaseModel):
     enabled: bool
-
-
-class AiText(BaseModel):
-    text: str
 
 
 class RecapRequest(BaseModel):
@@ -239,12 +255,28 @@ class RecapRequest(BaseModel):
     again: bool = False
 
 
-class Question(BaseModel):
-    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class Chat(BaseModel):
+    """The conversation so far, ending with the question to answer."""
+    messages: list[ChatMessage] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def _ends_with_question(self):
+        if self.messages[-1].role != "user":
+            raise ValueError("The last message must be a question")
+        return self
 
 
 class SpokenWin(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class HandToTranslate(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
 
 class WinGuess(BaseModel):

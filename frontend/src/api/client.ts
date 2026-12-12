@@ -22,6 +22,12 @@ export interface Standing extends Omit<Player, 'person_id'> {
   removed: boolean
 }
 
+export interface Paid {
+  payer: number
+  receiver: number
+  points: number
+}
+
 export interface RoundScore {
   player_id: number
   player_name: string
@@ -38,6 +44,8 @@ export interface Round {
   scores: RoundScore[]
   /** The wins behind the scores; null for rounds typed by hand. */
   events: RoundEvent[] | null
+  /** Who paid whom; empty when the scores alone don't tell. */
+  paid: Paid[]
 }
 
 /** Returned only to the device that recorded the round. */
@@ -116,8 +124,17 @@ export interface Statistic {
 
 /** Ids are person ids, the same in every session. */
 export interface AllTimeStatistics {
-  people: (Statistic & { sessions: number; total: number })[]
-  rounds: { id: number; number: number; session_name: string | null; events: RoundEvent[] }[]
+  people: (Statistic & { sessions: number; total: number; avatar_path: string | null })[]
+  /** Every round ever, oldest first. */
+  rounds: {
+    id: number
+    number: number
+    session_id: number | null
+    session_name: string | null
+    scores: { player_id: number; delta: number }[]
+    events: RoundEvent[] | null
+    paid: Paid[]
+  }[]
 }
 
 export const adminApi = {
@@ -125,11 +142,15 @@ export const adminApi = {
   changeCode: (old_code: string, new_code: string) => api.patch('/admin/code', { old_code, new_code }),
 }
 
+export type Language = 'en' | 'zh'
+
 /** Something in a winning hand that adds points. */
 export interface HandRule {
   id: string
-  /** Empty for built-in hands, which are translated by id. */
+  /** As it was first typed; built-in hands are translated by id instead. */
   name: string
+  /** What an added hand is called in each language. */
+  translations?: Partial<Record<Language, string>>
   points: number
   /** Can occur several times in one hand, e.g. flowers. */
   repeats: boolean
@@ -160,12 +181,46 @@ export interface WinGuess {
   hands: HandCounts
 }
 
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+/** Called with the whole text so far, each time more of it arrives. */
+type OnText = (text: string) => void
+
+/** Read an answer while it is being written. Axios cannot do this in a browser. */
+async function streamText(path: string, body: unknown, onText: OnText): Promise<void> {
+  const res = await fetch(`/api${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok || !res.body) {
+    const detail: unknown = await res.json().then((d) => d?.detail, () => null)
+    throw new ApiMessage(typeof detail === 'string' ? detail : '')
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return
+    text += value
+    onText(text)
+  }
+}
+
+/** An explanation from the server that can be shown as it is. */
+export class ApiMessage extends Error {}
+
 export const aiApi = {
   status: () => api.get<{ enabled: boolean }>('/ai/status').then(r => r.data),
+  /** The name of an added hand in both languages. */
+  handName: (name: string) => api.post<Partial<Record<Language, string>>>('/ai/hand-name', { name }).then(r => r.data),
   /** Reuses the last recap until the scores change, unless asked for another. */
-  recap: (language: 'en' | 'zh', again: boolean) =>
-    api.post<{ text: string }>('/ai/recap', { language, again }).then(r => r.data.text),
-  ask: (question: string) => api.post<{ text: string }>('/ai/ask', { question }).then(r => r.data.text),
+  recap: (language: Language, again: boolean, onText: OnText) => streamText('/ai/recap', { language, again }, onText),
+  /** The conversation so far, ending with the question. */
+  ask: (messages: ChatMessage[], onText: OnText) => streamText('/ai/ask', { messages }, onText),
   understandWin: (text: string) => api.post<WinGuess>('/ai/win', { text }).then(r => r.data),
 }
 

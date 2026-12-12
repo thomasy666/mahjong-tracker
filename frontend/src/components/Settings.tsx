@@ -15,10 +15,13 @@ import { HouseRules } from './HouseRules'
 
 const MIN_CODE_LENGTH = 4
 
+type Tab = 'rules' | 'app' | 'admin'
+
 export function SettingsContent({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [theme, setTheme] = useTheme()
+  const [tab, setTab] = useState<Tab>('rules')
   const [showResetModal, setShowResetModal] = useState(false)
   const [showChangeCodeModal, setShowChangeCodeModal] = useState(false)
   const [oldCode, setOldCode] = useState('')
@@ -61,55 +64,73 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <h3 className="text-sm font-medium text-stone-500 mb-2">{t('houseRules')}</h3>
-      <div className="mb-6">
-        <HouseRules />
-      </div>
-      <h3 className="text-sm font-medium text-stone-500 mb-2">{t('preferences')}</h3>
-      <div className="flex items-center justify-between h-10">
-        <span className="text-sm text-stone-700">{t('theme')}</span>
-        <Segmented<ThemePref>
-          label={t('theme')}
-          value={theme}
-          onChange={setTheme}
+      <div className="mb-5">
+        <Segmented<Tab>
+          label={t('settings')}
+          large
+          value={tab}
+          onChange={setTab}
           options={[
-            { value: 'system', label: t('themeSystem') },
-            { value: 'light', label: t('themeLight') },
-            { value: 'dark', label: t('themeDark') },
+            { value: 'rules', label: t('houseRules') },
+            { value: 'app', label: t('appTab') },
+            { value: 'admin', label: t('admin') },
           ]}
         />
       </div>
-      {/* Language (primary home for the toggle on mobile) */}
-      <div className="flex items-center justify-between h-10">
-        <span className="text-sm text-stone-700">{t('language')}</span>
-        <button
-          onClick={() => {
-            const newLang = i18n.language === 'en' ? 'zh' : 'en'
-            i18n.changeLanguage(newLang)
-            localStorage.setItem('lang', newLang)
-          }}
-          className={`${btn.secondary} !h-7 !px-2.5 text-xs`}
-          aria-label={t('language')}
-        >
-          {i18n.language === 'en' ? '中文' : 'EN'}
-        </button>
+
+      {/* Stays mounted, so looking at another tab keeps unsaved rules. */}
+      <div hidden={tab !== 'rules'}>
+        <HouseRules />
       </div>
 
-      <h3 className="text-sm font-medium text-stone-500 mt-6 mb-2">{t('admin')}</h3>
-      <div className="space-y-1 -mx-3">
-        <button
-          onClick={() => { setShowResetModal(true); setResetError(null) }}
-          className="w-full flex items-center gap-3 h-10 px-3 text-left text-sm text-danger rounded-lg hover:bg-red-50 transition-colors"
-        >
-          <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />{t('resetGame')}
-        </button>
-        <button
-          onClick={() => setShowChangeCodeModal(true)}
-          className="w-full flex items-center gap-3 h-10 px-3 text-left text-sm text-stone-700 rounded-lg hover:bg-stone-100 transition-colors"
-        >
-          <KeyRound size={16} strokeWidth={1.5} aria-hidden="true" className="text-stone-500" />{t('changeAdminCode')}
-        </button>
-      </div>
+      {tab === 'app' && (
+        <>
+          <div className="flex items-center justify-between gap-3 min-h-14">
+            <span className="text-sm text-stone-900">{t('theme')}</span>
+            <Segmented<ThemePref>
+              label={t('theme')}
+              large
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { value: 'system', label: t('themeSystem') },
+                { value: 'light', label: t('themeLight') },
+                { value: 'dark', label: t('themeDark') },
+              ]}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3 min-h-14">
+            <span className="text-sm text-stone-900">{t('language')}</span>
+            <Segmented<'en' | 'zh'>
+              label={t('language')}
+              large
+              value={i18n.language === 'zh' ? 'zh' : 'en'}
+              onChange={(lang) => {
+                i18n.changeLanguage(lang)
+                localStorage.setItem('lang', lang)
+              }}
+              options={[{ value: 'en', label: 'English' }, { value: 'zh', label: '中文' }]}
+            />
+          </div>
+        </>
+      )}
+
+      {tab === 'admin' && (
+        <div className="space-y-1 -mx-3">
+          <button
+            onClick={() => setShowChangeCodeModal(true)}
+            className="w-full flex items-center gap-3 h-12 px-3 text-left text-sm text-stone-900 rounded-lg hover:bg-stone-100 transition-colors"
+          >
+            <KeyRound size={16} strokeWidth={1.5} aria-hidden="true" className="text-stone-500" />{t('changeAdminCode')}
+          </button>
+          <button
+            onClick={() => { setShowResetModal(true); setResetError(null) }}
+            className="w-full flex items-center gap-3 h-12 px-3 text-left text-sm text-danger rounded-lg hover:bg-red-50 transition-colors"
+          >
+            <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />{t('resetGame')}
+          </button>
+        </div>
+      )}
 
       <InlineFeedback message={resetError} tone="error" />
 

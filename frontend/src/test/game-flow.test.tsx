@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('../api/client', async () => {
@@ -8,25 +8,27 @@ vi.mock('../api/client', async () => {
   playersApi: { list: vi.fn(), join: vi.fn() },
   peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn(), update: vi.fn(), restore: vi.fn() },
   gameApi: { statistics: vi.fn(), standings: vi.fn(), allTime: vi.fn() },
-  aiApi: { status: vi.fn(() => Promise.resolve({ enabled: false })), recap: vi.fn(), ask: vi.fn(), understandWin: vi.fn() },
+  aiApi: { status: vi.fn(() => Promise.resolve({ enabled: false })), recap: vi.fn(), ask: vi.fn(), understandWin: vi.fn(), handName: vi.fn() },
   rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
   roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
+  ApiMessage: class extends Error {},
 }})
 
-import { aiApi, gameApi, peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
+import { aiApi, ApiMessage, gameApi, peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'
 import { ScoreInput } from '../components/ScoreInput'
 import { HouseRules } from '../components/HouseRules'
 import { PlayerManager } from '../components/PlayerManager'
 import { RoundEditor } from '../components/RoundEditor'
+import { AskChat } from '../components/AskChat'
 import { Statistics } from '../components/Statistics'
 import { SessionManager } from '../components/SessionManager'
 
 const players = ['Alice', 'Bob', 'Cara', 'Dan'].map((name, i) => ({
   id: i + 1, person_id: i + 11, name, color: '#000000', avatar_path: null, score: 0,
 }))
-const round = { id: 7, number: 5, recorder_id: 1, recorder_ip: null, events: null, created_at: '', undo_token: 'tok', scores: [] }
+const round = { id: 7, number: 5, recorder_id: 1, recorder_ip: null, events: null, paid: [], created_at: '', undo_token: 'tok', scores: [] }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -130,8 +132,13 @@ describe('house rules', () => {
     vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
     const user = userEvent.setup()
     renderWithProviders(<HouseRules />)
-    await user.clear(await screen.findByRole('spinbutton', { name: 'All triplets' }))
-    await user.type(screen.getByRole('spinbutton', { name: 'All triplets' }), '2')
+    await user.click(await screen.findByRole('button', { name: /^All triplets/ }))
+    await user.click(screen.getByRole('button', { name: 'One more: All triplets' }))
+    // The example follows the hand being edited: 1 to win, 2 for triplets, 1 flower.
+    expect(within(screen.getByRole('list', { name: 'Example, won off a discard' })).getAllByRole('listitem')
+      .map((li) => li.textContent)).toEqual([
+      'All triplets + FlowerDiscarder pays 4', 'All triplets + Flower + Win after a four of a kindDiscarder pays 7',
+    ])
     await user.type(screen.getByLabelText('Add another hand'), 'Dragon')
     await user.click(screen.getByRole('button', { name: 'Add' }))
     await user.click(screen.getByRole('button', { name: 'Save rules' }))
@@ -141,6 +148,41 @@ describe('house rules', () => {
     expect(sent.hands.at(-1)).toMatchObject({ name: 'Dragon', points: 1 })
   })
 
+  it('names an added hand in both languages', async () => {
+    vi.mocked(aiApi.status).mockResolvedValueOnce({ enabled: true })
+    vi.mocked(aiApi.handName).mockResolvedValue({ en: 'Golden hook', zh: '金钩' })
+    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    const user = userEvent.setup()
+    renderWithProviders(<HouseRules />)
+    await user.type(await screen.findByLabelText('Add another hand'), '金钩钓')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('button', { name: /^Golden hook/ })).toBeInTheDocument()
+    // What was typed wins over the suggestion.
+    expect(screen.getByLabelText('Chinese name')).toHaveValue('金钩钓')
+    await user.click(screen.getByRole('button', { name: 'Save rules' }))
+    await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].hands.at(-1)).toMatchObject({
+      name: '金钩钓', translations: { en: 'Golden hook', zh: '金钩钓' },
+    }))
+  })
+
+  it('renames a hand that comes with the app', async () => {
+    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    const user = userEvent.setup()
+    renderWithProviders(<HouseRules />)
+    await user.click(await screen.findByRole('button', { name: /^Flower/ }))
+    expect(screen.getByLabelText('Chinese name')).toHaveValue('花牌')
+    await user.clear(screen.getByLabelText('English name'))
+    expect(screen.getByRole('button', { name: /^Flower/ })).toBeInTheDocument()
+    await user.type(screen.getByLabelText('English name'), 'Blossom')
+    expect(screen.getByRole('button', { name: /^Blossom/ })).toBeInTheDocument()
+    // Other rules keep the name.
+    await user.click(screen.getByRole('button', { name: 'Standard' }))
+    expect(screen.getByRole('button', { name: /^Blossom/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save rules' }))
+    await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].hands.find((h) => h.id === 'flower')?.translations)
+      .toEqual({ en: 'Blossom' }))
+  })
+
   it('starts from a ready-made set, saved only when asked', async () => {
     vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
     const user = userEvent.setup()
@@ -148,7 +190,7 @@ describe('house rules', () => {
     const sichuan = await screen.findByRole('button', { name: 'Sichuan, doubling' })
     await user.click(sichuan)
     expect(sichuan).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('combobox', { name: 'All one suit' })).toHaveDisplayValue('×4')
+    expect(screen.getByRole('button', { name: /^All one suit ?×4/ })).toBeInTheDocument()
     expect(rulesApi.save).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Save rules' }))
     await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].max_points).toBe(16))
@@ -240,14 +282,17 @@ describe('statistics', () => {
     vi.mocked(gameApi.standings).mockResolvedValue([])
     vi.mocked(roundsApi.list).mockResolvedValue([])
     vi.mocked(gameApi.allTime).mockResolvedValue({
-      people: [{ ...stat, sessions: 3, total: 42 }],
-      rounds: [{ id: 1, number: 5, session_name: 'Night 2', events: [{ kind: 'win', player: 11, source: 'all', points: 6, hands: [] }] }],
+      people: [{ ...stat, sessions: 3, total: 42, avatar_path: null }],
+      rounds: [{
+        id: 1, number: 5, session_id: 2, session_name: 'Night 2', scores: [{ player_id: 11, delta: 6 }], paid: [],
+        events: [{ kind: 'win', player: 11, source: 'all', points: 6, hands: [] }],
+      }],
     })
     const user = userEvent.setup()
-    renderWithProviders(<Statistics />)
+    renderWithProviders(<Statistics onBack={() => {}} />)
     await user.click(screen.getByRole('radio', { name: 'All time' }))
-    expect(await screen.findByText('+42')).toBeInTheDocument()
-    expect(screen.getByText(/Night 2, Round 5/)).toBeInTheDocument()
+    expect(await screen.findAllByText('+42')).toHaveLength(2)
+    expect(screen.getAllByText(/Night 2 · Round 5/)[0]).toBeInTheDocument()
   })
 })
 
@@ -273,18 +318,39 @@ describe('AI', () => {
     expect(roundsApi.create).not.toHaveBeenCalled()
   })
 
-  it('answers questions and writes recaps', async () => {
-    vi.mocked(gameApi.statistics).mockResolvedValue([])
-    vi.mocked(aiApi.ask).mockResolvedValue('Mostly to Ben.')
-    vi.mocked(aiApi.recap).mockResolvedValue('What a night.')
+  it('writes answers as they arrive and remembers the conversation', async () => {
+    vi.mocked(gameApi.standings).mockResolvedValue([{ id: 1, name: 'Cal', color: '#000000', avatar_path: null, removed: false, score: -4 }])
+    let finish = () => {}
+    vi.mocked(aiApi.ask).mockImplementationOnce((_, onText) => {
+      onText('Mostly')
+      return new Promise((resolve) => { finish = () => { onText('Mostly to Ben.'); resolve() } })
+    })
     const user = userEvent.setup()
-    renderWithProviders(<Statistics />)
-    await user.type(await screen.findByLabelText('Ask about the scores'), 'Who beats Ann?')
-    await user.click(screen.getByRole('button', { name: 'Ask' }))
+    renderWithProviders(<AskChat />)
+    await user.click(await screen.findByRole('button', { name: 'Ask' }))
+    await user.click(await screen.findByRole('button', { name: 'Who does Cal lose to most?' }))
+    expect(await screen.findByText('Mostly')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Recap tonight' })).toBeDisabled()
+    finish()
     expect(await screen.findByText('Mostly to Ben.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Write a recap of this session' }))
-    expect(await screen.findByText('What a night.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Write another one' }))
-    await waitFor(() => expect(aiApi.recap).toHaveBeenLastCalledWith('en', true))
+
+    vi.mocked(aiApi.ask).mockRejectedValueOnce(new ApiMessage('Used up for now.'))
+    await user.type(screen.getByRole('textbox', { name: 'Ask a question' }), 'And Ann?{Enter}')
+    expect(await screen.findByText('Used up for now.')).toBeInTheDocument()
+    expect(vi.mocked(aiApi.ask).mock.calls[1][0]).toEqual([
+      { role: 'user', content: 'Who does Cal lose to most?' },
+      { role: 'assistant', content: 'Mostly to Ben.' },
+      { role: 'user', content: 'And Ann?' },
+    ])
+
+    // A second recap is written anew; closing keeps the conversation.
+    vi.mocked(aiApi.recap).mockImplementation(async (_, __, onText) => onText('What a night.'))
+    await user.click(screen.getByRole('button', { name: 'Recap tonight' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Recap tonight' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Recap tonight' }))
+    expect(vi.mocked(aiApi.recap).mock.calls.map((c) => c[1])).toEqual([false, true])
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Ask' }))
+    expect(screen.getByText('Mostly to Ben.')).toBeInTheDocument()
   })
 })

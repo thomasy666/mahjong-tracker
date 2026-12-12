@@ -66,9 +66,9 @@ describe('Drawer lazy content', () => {
 
 describe('RoundHistory', () => {
   const rounds = [
-    { id: 9, number: 2, recorder_id: null, recorder_ip: null, events: null, created_at: '',
+    { id: 9, number: 2, recorder_id: null, recorder_ip: null, events: null, paid: [], created_at: '',
       scores: [{ player_id: 1, player_name: 'Alice', delta: -3 }, { player_id: 7, player_name: 'Gone', delta: 3 }] },
-    { id: 4, number: 1, recorder_id: null, recorder_ip: null, events: null, created_at: '',
+    { id: 4, number: 1, recorder_id: null, recorder_ip: null, events: null, paid: [], created_at: '',
       scores: [{ player_id: 1, player_name: 'Alice', delta: 5 }, { player_id: 2, player_name: 'Bob', delta: -5 }] },
   ]
 
