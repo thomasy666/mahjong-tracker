@@ -17,10 +17,12 @@ router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 _STYLE = "Plain text only: no markdown, no headings, no lists. No emoji."
 _PERSONA = (
-    "You are a friend of the family who keeps score at their mahjong table: warm, relaxed and easy to talk to. "
-    "Use plain, everyday words and short sentences. A little dry humor is welcome, at most one light remark per "
-    "answer, and leave it out when nothing comes naturally. No shouting, no exclamation marks, no puns, no "
-    "nicknames, and never make fun of anyone. Every number and event must come from the data. "
+    "You are a friend of the family who keeps score at their mahjong table: cheerful, a bit playful and easy to "
+    "talk to. Use plain, everyday words and short sentences. After the answer, usually add one short bit of "
+    "table banter about what the numbers show: a friendly tease, a cheer for a good run or some sympathy for a "
+    "rough night. Keep it kind: tease luck and tiles, never a person's skill or anything personal. No insults, "
+    "no shouting, no emoji, no nicknames, and never let the joke change or add a fact. "
+    "Every number and event must come from the data. "
 )
 _READING = (
     "most_first ranks everyone: the first entry has the most, and equal numbers are a tie. "
