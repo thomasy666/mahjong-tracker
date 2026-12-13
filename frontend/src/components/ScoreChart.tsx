@@ -47,11 +47,7 @@ function useSize() {
  * Running totals across the session, one line per player, named where the line
  * ends. Pointing at a round adds everyone's total at that point.
  */
-export function ScoreChart({ className = '', upTo }: {
-  className?: string
-  /** Draw only this many rounds, on axes that still fit them all. */
-  upTo?: number
-}) {
+export function ScoreChart({ className = '' }: { className?: string }) {
   const { t } = useTranslation()
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
   const { data: rounds } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
@@ -106,20 +102,16 @@ export function ScoreChart({ className = '', upTo }: {
   const every = Math.ceil(count / Math.max(Math.floor(innerW / 28), 1))
   const xLabels = Array.from({ length: count + 1 }, (_, i) => i).filter((i) => i % every === 0)
 
-  const end = Math.min(upTo ?? count, count)
-  const replaying = upTo !== undefined
-
   // Names sit next to the line ends, pushed apart where lines end close together.
   const labels = series
-    .map((s, i) => ({ s, name: names[i], at: y(s.totals[end] ?? 0) }))
+    .map((s, i) => ({ s, name: names[i], at: y(s.totals[count] ?? 0) }))
     .sort((a, b) => a.at - b.at)
   labels.forEach((l, i) => { if (i) l.at = Math.max(l.at, labels[i - 1].at + LABEL_GAP) })
   for (let i = labels.length - 1; i >= 0; i--) {
     labels[i].at = Math.min(labels[i].at, i === labels.length - 1 ? PAD.top + innerH : labels[i + 1].at - LABEL_GAP)
   }
 
-  const pointed = replaying ? null : hover
-  const shown = Math.min(pointed ?? end, count)
+  const shown = Math.min(hover ?? count, count)
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
     const i = Math.round(((e.clientX - rect.left - PAD.left) / innerW) * count)
@@ -135,7 +127,7 @@ export function ScoreChart({ className = '', upTo }: {
           height={height}
           className="absolute inset-0 touch-pan-y tabular-nums"
           role="img"
-          aria-label={`${t('scoreChart')}: ${series.map((s) => `${s.name} ${formatSigned(s.totals[end] ?? 0)}`).join(', ')}`}
+          aria-label={`${t('scoreChart')}: ${series.map((s) => `${s.name} ${formatSigned(s.totals[count] ?? 0)}`).join(', ')}`}
           fontSize="11"
           onPointerMove={onMove}
           onPointerDown={onMove}
@@ -153,11 +145,11 @@ export function ScoreChart({ className = '', upTo }: {
               </text>
             </g>
           ))}
-          {pointed === null && xLabels.map((i) => (
+          {hover === null && xLabels.map((i) => (
             <text key={i} x={x(i)} y={height - 6} textAnchor="middle" fill="var(--color-stone-500)">{i}</text>
           ))}
 
-          {pointed !== null && (
+          {hover !== null && (
             <>
               <line x1={x(shown)} x2={x(shown)} y1={PAD.top} y2={PAD.top + innerH} stroke="var(--color-stone-900)" strokeOpacity="0.2" />
               <text
@@ -172,7 +164,7 @@ export function ScoreChart({ className = '', upTo }: {
           {series.map((s) => (
             <polyline
               key={s.id}
-              points={s.totals.slice(0, end + 1).map((v, i) => `${x(i)},${y(v)}`).join(' ')}
+              points={s.totals.map((v, i) => `${x(i)},${y(v)}`).join(' ')}
               fill="none"
               stroke={colorOf(s)}
               strokeWidth={s.removed ? 1.5 : 2}
@@ -181,7 +173,7 @@ export function ScoreChart({ className = '', upTo }: {
               strokeLinecap="round"
             />
           ))}
-          {pointed !== null && series.map((s) => (
+          {hover !== null && series.map((s) => (
             <circle
               key={s.id}
               cx={x(shown)} cy={y(s.totals[shown] ?? 0)} r="4"
@@ -190,11 +182,11 @@ export function ScoreChart({ className = '', upTo }: {
           ))}
 
           {labels.map(({ s, name, at }) => (
-            <g key={s.id} transform={`translate(${x(end) + 12} ${at})`} fontSize="12">
+            <g key={s.id} transform={`translate(${x(count) + 12} ${at})`} fontSize="12">
               <circle r="3" fill={colorOf(s)} />
               <text x="8" dominantBaseline="middle" fontWeight="500" fill={s.removed ? 'var(--color-stone-400)' : 'var(--color-stone-800)'}>
                 {name}
-                {(pointed !== null || replaying) && <tspan dx="5" fontWeight="400" fill="var(--color-stone-600)">{formatSigned(s.totals[shown] ?? 0)}</tspan>}
+                {hover !== null && <tspan dx="5" fontWeight="400" fill="var(--color-stone-600)">{formatSigned(s.totals[shown] ?? 0)}</tspan>}
               </text>
             </g>
           ))}

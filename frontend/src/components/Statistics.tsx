@@ -13,7 +13,7 @@ import { HandKinds, HandTable } from './HandStats'
 import { HeadToHead } from './HeadToHead'
 import { PersonCard } from './PersonCard'
 import { Records } from './Records'
-import { ReplayChart } from './ReplayChart'
+import { ScoreChart } from './ScoreChart'
 import { Segmented } from './Segmented'
 
 type Scope = 'session' | 'all'
@@ -61,7 +61,7 @@ function SessionStatistics() {
   if (!stats.data || !story || !standings.data) return <p className="text-stone-500">{t('loading')}</p>
   if (!stats.data.length) return <p className="text-stone-500">{t('noStatistics')}</p>
   return (
-    <Page people={standings.data} rounds={story} chart={<ReplayChart rounds={story} people={standings.data} />}>
+    <Page people={standings.data} rounds={story} chart={<Card title={t('chartTitle')}><ScoreChart className="h-72" /></Card>}>
       <Card title={t('scores')}>
         <ResultsTable
           rows={standings.data.flatMap((p) => stats.data.find((s) => s.id === p.id) ?? [])}

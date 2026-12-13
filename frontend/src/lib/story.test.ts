@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { headToHead, highlights, records, roundMoments, type StoryRound } from './story'
+import { headToHead, highlights, leadChanges, records, type StoryRound } from './story'
 
 const round = (number: number, deltas: number[], more: Partial<StoryRound> = {}): StoryRound => ({
   number, session_id: 1, events: null, paid: [],
@@ -44,19 +44,14 @@ describe('highlights', () => {
   })
 })
 
-describe('roundMoments', () => {
-  it('notices a new sole leader and big hands, and not a tie that breaks the same way', () => {
-    const big = { kind: 'win' as const, player: 2, source: 1, points: 6, hands: [] }
-    const moments = roundMoments([
+describe('leadChanges', () => {
+  it('notices a new sole leader, and not a tie that breaks the same way', () => {
+    const changes = leadChanges([
       round(1, [2, -2]),
       round(2, [-2, 2]), // level again
       round(3, [1, -1]), // the same leader as before the tie
-      round(4, [-6, 6], { events: [big, { ...big, points: 4 }] }),
+      round(4, [-6, 6]),
     ])
-    expect(moments).toMatchObject([
-      { kind: 'lead', player: 1, round: 1 },
-      { kind: 'bigHand', player: 2, round: 4, event: { points: 6 } },
-      { kind: 'lead', player: 2, round: 4 },
-    ])
+    expect(changes).toEqual([{ index: 0, player: 1 }, { index: 3, player: 2 }])
   })
 })

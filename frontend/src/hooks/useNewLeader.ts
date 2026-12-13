@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Round } from '../api/client'
-import { roundMoments } from '../lib/story'
+import { leadChanges } from '../lib/story'
 
 const SHOWN_MS = 2400
 
@@ -15,7 +15,7 @@ export function useNewLeader(rounds: Round[] | undefined) {
     const added = seen && rounds && rounds.length > seen.length &&
       (seen.length ? rounds.some((r) => r.id === seen[0].id) : rounds.length === 1)
     const lead = added
-      ? roundMoments([...rounds].reverse()).find((m) => m.kind === 'lead' && m.index === rounds.length - 1)
+      ? leadChanges([...rounds].reverse()).find((m) => m.index === rounds.length - 1)
       : undefined
     setLeader(lead ? { player: lead.player, round: rounds![0].id } : null)
   }
