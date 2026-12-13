@@ -12,6 +12,7 @@ import { KeyRound, RotateCcw } from 'lucide-react'
 import { Segmented } from './Segmented'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { HouseRules } from './HouseRules'
+import { usePref } from '../lib/prefs'
 
 const MIN_CODE_LENGTH = 4
 
@@ -21,6 +22,7 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [theme, setTheme] = useTheme()
+  const [reactions, setReactions] = usePref('reactions')
   const [tab, setTab] = useState<Tab>('rules')
   const [showResetModal, setShowResetModal] = useState(false)
   const [showChangeCodeModal, setShowChangeCodeModal] = useState(false)
@@ -110,6 +112,16 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
                 localStorage.setItem('lang', lang)
               }}
               options={[{ value: 'en', label: 'English' }, { value: 'zh', label: '中文' }]}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3 min-h-14">
+            <span className="text-sm text-stone-900">{t('reactions')}</span>
+            <Segmented<'on' | 'off'>
+              label={t('reactions')}
+              large
+              value={reactions}
+              onChange={setReactions}
+              options={[{ value: 'on', label: t('on') }, { value: 'off', label: t('off') }]}
             />
           </div>
         </>

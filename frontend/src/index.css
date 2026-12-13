@@ -63,3 +63,24 @@ html {
   --color-danger: #e5484d;
   --color-tile-edge: #b9ae95;
 }
+
+/* Reactions at the table. Both last about as long as they are on screen. */
+.react-pop {
+  animation: react-pop 2.4s var(--ease-out) both;
+}
+
+.react-fly {
+  animation: react-fly 0.9s var(--ease-out) both;
+}
+
+@keyframes react-pop {
+  0% { opacity: 0; transform: translateY(-8px) scale(0.96); }
+  10%, 85% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes react-fly {
+  0% { opacity: 0; transform: translateY(-16px); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(12px); }
+}

@@ -143,3 +143,34 @@ export function highlights(rounds: StoryRound[], players: number[]): Highlight[]
   const chosen = [...others, ...found.filter((h) => !others.includes(h))].slice(0, MAX_HIGHLIGHTS)
   return found.filter((h) => chosen.includes(h))
 }
+
+/** A win worth at least this much gets noticed. */
+export const BIG_HAND = 5
+
+export type Moment =
+  | { kind: 'lead'; index: number; round: number; player: number }
+  | { kind: 'bigHand'; index: number; round: number; player: number; event: RoundEvent }
+
+/** New leaders and big hands, round by round. Rounds are oldest first. */
+export function roundMoments(rounds: StoryRound[]): Moment[] {
+  const found: Moment[] = []
+  const totals = new Map<number, number>()
+  // The last one to be ahead alone, so a tie that breaks the same way is not news.
+  let leader: number | null = null
+  rounds.forEach((round, index) => {
+    const at = { index, round: round.number }
+    for (const event of round.events ?? []) {
+      if (event.kind === 'win' && event.points >= BIG_HAND) {
+        found.push({ kind: 'bigHand', ...at, player: event.player, event })
+      }
+    }
+    for (const { player_id, delta } of round.scores) totals.set(player_id, (totals.get(player_id) ?? 0) + delta)
+    const top = Math.max(...totals.values())
+    const first = [...totals].filter(([, total]) => total === top)
+    if (first.length === 1 && top > 0 && first[0][0] !== leader) {
+      leader = first[0][0]
+      found.push({ kind: 'lead', ...at, player: leader })
+    }
+  })
+  return found
+}

@@ -18,7 +18,11 @@ import { SayWin } from './SayWin'
 import { RoundEvents } from './RoundEvents'
 import { handPoints, playRound, type HandCounts, type RoundEvent, type Source } from '../lib/round'
 import { readDrafts, writeDrafts, type Drafts } from '../lib/draftRound'
-import { useRules } from '../lib/rules'
+import { useHandName, useRules } from '../lib/rules'
+import { BIG_HAND } from '../lib/story'
+import { useReactions } from '../lib/motion'
+import { useNewLeader } from '../hooks/useNewLeader'
+import { CountUp } from './CountUp'
 import { usePref } from '../lib/prefs'
 import { Lock } from 'lucide-react'
 import {
@@ -33,6 +37,7 @@ import {
 /** Players at a mahjong table. */
 const SEATS = 4
 const PAYMENT_PRESETS = [1, 2, 3, 4]
+const BANNER_MS = 2400
 
 /** The win or payment being entered, plus any hand-typed scores. */
 interface Entry {
@@ -63,6 +68,17 @@ export function ScoreInput() {
 
   const [mode, setMode] = usePref('entryMode')
   const { data: rules } = useRules()
+  const handName = useHandName()
+  const animate = useReactions()
+  const { data: rounds } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
+  const newLeader = useNewLeader(rounds)
+  // The big hand just recorded; `key` restarts the banner when another follows.
+  const [banner, setBanner] = useState<{ key: number; title: string; detail: string } | null>(null)
+  useEffect(() => {
+    if (!banner) return
+    const timer = setTimeout(() => setBanner(null), BANNER_MS)
+    return () => clearTimeout(timer)
+  }, [banner])
   const [entry, setEntry] = useState<Entry>(EMPTY)
   const { scores } = entry
   const [recorded, setRecorded] = useState<{ id: number; number: number; token: string; entry: Entry; events: RoundEvent[]; context: string; mode: typeof mode } | null>(null)
@@ -231,6 +247,14 @@ export function ScoreInput() {
     if (!canRecord || !players || mutation.isPending) return
     if (entering) {
       if (!pending) return
+      if (animate && pending.kind === 'win' && pending.points >= BIG_HAND) {
+        const name = players.find((p) => p.id === pending.player)?.name ?? ''
+        setBanner((previous) => ({
+          key: (previous?.key ?? 0) + 1,
+          title: pending.hands.map((h) => handName(h)).join(t('listSeparator')) || t('bigHand'),
+          detail: `${name} · ${t('pointCount', { count: pending.points })}`,
+        }))
+      }
       saveEvents(contextKey, [...events, pending])
       update(EMPTY)
       return
@@ -264,7 +288,19 @@ export function ScoreInput() {
   const roundNumber = activeSession ? activeSession.round_count + 1 : null
 
   return (
-    <form onSubmit={handleSubmit} className="shrink-0 bg-white rounded-xl border border-stone-900/[0.08] overflow-hidden">
+    <form onSubmit={handleSubmit} className="relative shrink-0 bg-white rounded-xl border border-stone-900/[0.08] overflow-hidden">
+      {/* Passes taps through, so the next win can be entered at once. */}
+      <div role="status" className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-4">
+        {banner && (
+          <p key={banner.key} className="react-pop rounded-xl bg-felt px-6 py-3 text-center text-[#fff] shadow-lg">
+            <span className="block text-xl font-semibold">{banner.title}</span>
+            <span className="block text-sm tabular-nums">{banner.detail}</span>
+          </p>
+        )}
+        {animate && newLeader !== null && (
+          <span className="sr-only">{t('takesLead', { name: players?.find((p) => p.id === newLeader)?.name })}</span>
+        )}
+      </div>
       {/* Round + recorder */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 min-h-12 px-4 py-2 border-b border-stone-900/[0.08]">
         <div className="flex items-center gap-3">
@@ -303,18 +339,25 @@ export function ScoreInput() {
         <p className="px-4 py-8 text-sm text-stone-500 text-center">{t('noPlayers')}</p>
       ) : (
         <div
+          key={activeSession?.id}
           className="grid grid-cols-2 md:grid-cols-[repeat(var(--cols),minmax(0,1fr))] gap-px bg-stone-900/[0.08]"
           style={{ '--cols': players.length } as React.CSSProperties}
         >
           {players.map((p) => (
-            <div key={p.id} className="bg-white p-4">
+            <div key={p.id} className="relative bg-white p-4">
+              {/* In the card's padding, so it never pushes the name off a narrow card. */}
+              {animate && newLeader === p.id && (
+                <span aria-hidden="true" className="react-pop absolute inset-x-0 top-0 bg-felt text-center text-[11px] leading-4 text-[#fff]">
+                  {t('leads')}
+                </span>
+              )}
               <div className="flex items-center gap-2 min-w-0">
                 <RankTile rank={ranks.get(p.id) ?? 0} />
                 <PhotoButton name={p.name} color={p.color} avatarPath={p.avatar_path} />
                 <label htmlFor={`score-${p.id}`} className="truncate text-sm font-medium text-stone-800">{p.name}</label>
               </div>
               <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2 font-medium tabular-nums leading-none">
-                <span className={`text-[40px] xl:text-[56px] ${scoreColor(p.score)}`}>{formatSigned(p.score)}</span>
+                <CountUp value={p.score} animate={animate} className="text-[40px] xl:text-[56px]" />
                 {/* What this round will do to the total, before it is recorded. */}
                 {mode === 'win' && (pending || events.length > 0) && (
                   <span className={`text-xl xl:text-2xl ${scoreColor(deltaOf(p.id))}`}>{formatSigned(deltaOf(p.id))}</span>
