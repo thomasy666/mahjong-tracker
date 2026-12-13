@@ -3,13 +3,16 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('../api/client', async () => {
-  const { testRules } = await import('./rules')
+  const { testRules, testLibrary } = await import('./rules')
   return {
   playersApi: { list: vi.fn(), join: vi.fn() },
   peopleApi: { list: vi.fn(() => Promise.resolve([])), delete: vi.fn(), update: vi.fn(), restore: vi.fn() },
   gameApi: { statistics: vi.fn(), standings: vi.fn(), allTime: vi.fn() },
   aiApi: { status: vi.fn(() => Promise.resolve({ enabled: false })), recap: vi.fn(), ask: vi.fn(), understandWin: vi.fn(), handName: vi.fn() },
-  rulesApi: { get: vi.fn(() => Promise.resolve(testRules)), save: vi.fn() },
+  rulesApi: {
+    get: vi.fn(() => Promise.resolve(testRules)), sets: vi.fn(() => Promise.resolve(testLibrary)),
+    saveSet: vi.fn(), deleteSet: vi.fn(), use: vi.fn(),
+  },
   roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
   ApiMessage: class extends Error {},
@@ -17,6 +20,8 @@ vi.mock('../api/client', async () => {
 
 import { aiApi, ApiMessage, gameApi, peopleApi, playersApi, roundsApi, rulesApi, sessionsApi } from '../api/client'
 import { renderWithProviders } from './render'
+import { testLibrary } from './rules'
+import type { RuleSet } from '../api/client'
 import { ScoreInput } from '../components/ScoreInput'
 import { HouseRules } from '../components/HouseRules'
 import { PlayerManager } from '../components/PlayerManager'
@@ -127,9 +132,16 @@ describe('win entry', () => {
   })
 })
 
+const saved = (set: RuleSet) => ({
+  ...testLibrary,
+  sets: testLibrary.sets.some((s) => s.id === set.id)
+    ? testLibrary.sets.map((s) => (s.id === set.id ? set : s))
+    : [...testLibrary.sets, set],
+})
+
 describe('house rules', () => {
   it('saves changed points and added hands for everyone', async () => {
-    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    vi.mocked(rulesApi.saveSet).mockImplementation((set) => Promise.resolve(saved(set)))
     const user = userEvent.setup()
     renderWithProviders(<HouseRules />)
     await user.click(await screen.findByRole('button', { name: /^All triplets/ }))
@@ -143,7 +155,7 @@ describe('house rules', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }))
     await user.click(screen.getByRole('button', { name: 'Save rules' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save rules' })).toBeNull())
-    const sent = vi.mocked(rulesApi.save).mock.calls[0][0]
+    const sent = vi.mocked(rulesApi.saveSet).mock.calls[0][0].rules
     expect(sent.hands[0].points).toBe(2)
     expect(sent.hands.at(-1)).toMatchObject({ name: 'Dragon', points: 1 })
   })
@@ -151,7 +163,7 @@ describe('house rules', () => {
   it('names an added hand in both languages', async () => {
     vi.mocked(aiApi.status).mockResolvedValueOnce({ enabled: true })
     vi.mocked(aiApi.handName).mockResolvedValue({ en: 'Golden hook', zh: '金钩' })
-    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    vi.mocked(rulesApi.saveSet).mockImplementation((set) => Promise.resolve(saved(set)))
     const user = userEvent.setup()
     renderWithProviders(<HouseRules />)
     await user.type(await screen.findByLabelText('Add another hand'), '金钩钓')
@@ -160,13 +172,13 @@ describe('house rules', () => {
     // What was typed wins over the suggestion.
     expect(screen.getByLabelText('Chinese name')).toHaveValue('金钩钓')
     await user.click(screen.getByRole('button', { name: 'Save rules' }))
-    await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].hands.at(-1)).toMatchObject({
+    await waitFor(() => expect(vi.mocked(rulesApi.saveSet).mock.calls[0][0].rules.hands.at(-1)).toMatchObject({
       name: '金钩钓', translations: { en: 'Golden hook', zh: '金钩钓' },
     }))
   })
 
   it('renames a hand that comes with the app', async () => {
-    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+    vi.mocked(rulesApi.saveSet).mockImplementation((set) => Promise.resolve(saved(set)))
     const user = userEvent.setup()
     renderWithProviders(<HouseRules />)
     await user.click(await screen.findByRole('button', { name: /^Flower/ }))
@@ -175,25 +187,49 @@ describe('house rules', () => {
     expect(screen.getByRole('button', { name: /^Flower/ })).toBeInTheDocument()
     await user.type(screen.getByLabelText('English name'), 'Blossom')
     expect(screen.getByRole('button', { name: /^Blossom/ })).toBeInTheDocument()
-    // Other rules keep the name.
-    await user.click(screen.getByRole('button', { name: 'Standard' }))
-    expect(screen.getByRole('button', { name: /^Blossom/ })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save rules' }))
-    await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].hands.find((h) => h.id === 'flower')?.translations)
+    await waitFor(() => expect(vi.mocked(rulesApi.saveSet).mock.calls[0][0].rules.hands.find((h) => h.id === 'flower')?.translations)
       .toEqual({ en: 'Blossom' }))
   })
 
-  it('starts from a ready-made set, saved only when asked', async () => {
-    vi.mocked(rulesApi.save).mockImplementation((r) => Promise.resolve(r))
+  it('keeps unsaved edits to one set while looking at another', async () => {
     const user = userEvent.setup()
     renderWithProviders(<HouseRules />)
-    const sichuan = await screen.findByRole('button', { name: 'Sichuan, doubling' })
-    await user.click(sichuan)
-    expect(sichuan).toHaveAttribute('aria-pressed', 'true')
+    await user.click(await screen.findByRole('button', { name: 'One more: Basic win' }))
+    await user.click(screen.getByRole('button', { name: 'Sichuan, doubling' }))
     expect(screen.getByRole('button', { name: /^All one suit ?×4/ })).toBeInTheDocument()
-    expect(rulesApi.save).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Save rules' }))
-    await waitFor(() => expect(vi.mocked(rulesApi.save).mock.calls[0][0].max_points).toBe(16))
+    expect(screen.queryByRole('button', { name: 'Save rules' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /^Standard, in use, not saved/ }))
+    expect(screen.getByRole('button', { name: 'Save rules' })).toBeInTheDocument()
+  })
+
+  it('switches, copies and deletes sets', async () => {
+    // Stands in for the server, so reloading the list shows what was done.
+    let library = testLibrary
+    const become = (next: typeof library) => Promise.resolve((library = next))
+    vi.mocked(rulesApi.sets).mockImplementation(() => Promise.resolve(library))
+    vi.mocked(rulesApi.saveSet).mockImplementation((set) => become({ ...library, sets: [...library.sets, set] }))
+    vi.mocked(rulesApi.use).mockImplementation((id) => become({ ...library, active: id }))
+    vi.mocked(rulesApi.deleteSet).mockImplementation((id) => become({ ...library, sets: library.sets.filter((s) => s.id !== id) }))
+    const user = userEvent.setup()
+    renderWithProviders(<HouseRules />)
+    await user.click(await screen.findByRole('button', { name: 'Sichuan, doubling' }))
+
+    await user.click(screen.getByRole('button', { name: 'New set' }))
+    await waitFor(() => expect(rulesApi.saveSet).toHaveBeenCalled())
+    expect(vi.mocked(rulesApi.saveSet).mock.calls[0][0]).toMatchObject({ name: 'Copy of Sichuan, doubling', rules: { max_points: 16 } })
+    expect(await screen.findByRole('button', { name: 'Copy of Sichuan, doubling' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Use this set' }))
+    expect(vi.mocked(rulesApi.use).mock.calls[0][0]).toMatch(/^set-/)
+
+    await user.click(await screen.findByRole('button', { name: 'Sichuan, doubling' }))
+    await user.click(screen.getByRole('button', { name: 'Delete set' }))
+    const dialog = screen.getByRole('dialog')
+    expect(rulesApi.deleteSet).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: 'Delete set' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Sichuan, doubling' })).toBeNull())
+    vi.mocked(rulesApi.sets).mockImplementation(() => Promise.resolve(testLibrary))
   })
 })
 

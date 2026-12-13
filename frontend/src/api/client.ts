@@ -169,9 +169,30 @@ export interface HouseRules {
   hands: HandRule[]
 }
 
+/** A named set of house rules. */
+export interface RuleSet {
+  id: string
+  /** Empty for the sets the app starts with, which are named by id. */
+  name: string
+  rules: HouseRules
+}
+
+export interface RuleLibrary {
+  /** The set that scores new rounds. */
+  active: string
+  sets: RuleSet[]
+  /** What each hand is called, in every set and in past rounds. */
+  names: Record<string, HandRule['translations']>
+}
+
 export const rulesApi = {
+  /** The rules in use. */
   get: () => api.get<HouseRules>('/rules').then(r => r.data),
-  save: (rules: HouseRules) => api.put<HouseRules>('/rules', rules).then(r => r.data),
+  sets: () => api.get<RuleLibrary>('/rules/sets').then(r => r.data),
+  /** Changes a set, or adds it if its id is new. */
+  saveSet: ({ id, name, rules }: RuleSet) => api.put<RuleLibrary>(`/rules/sets/${id}`, { name, rules }).then(r => r.data),
+  deleteSet: (id: string) => api.delete<RuleLibrary>(`/rules/sets/${id}`).then(r => r.data),
+  use: (id: string) => api.put<RuleLibrary>('/rules/active', { id }).then(r => r.data),
 }
 
 /** What the AI understood of a spoken win; null where it was not said. */

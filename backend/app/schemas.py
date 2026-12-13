@@ -217,7 +217,7 @@ class HandRule(BaseModel):
 
 
 def _default_hands() -> list[HandRule]:
-    """The family's own rules; also the first preset in the frontend's rulePresets.ts."""
+    """The rules of the "standard" set, used until someone changes them."""
     return [
         HandRule(id="triplets", points=1),
         HandRule(id="flush", points=3),
@@ -243,6 +243,34 @@ class HouseRules(BaseModel):
         if len(set(ids)) != len(ids):
             raise ValueError("Hand ids must be unique")
         return self
+
+
+RuleSetId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+
+
+class RuleSet(BaseModel):
+    """A named set of house rules that can be put in use."""
+    id: RuleSetId
+    # Empty for the sets the app starts with, which the UI names in the chosen language.
+    name: HandName = ""
+    rules: HouseRules
+
+
+class RuleSetUpdate(BaseModel):
+    name: HandName = ""
+    rules: HouseRules
+
+
+class RuleSetChoice(BaseModel):
+    id: RuleSetId
+
+
+class RuleLibrary(BaseModel):
+    # The set that scores new rounds.
+    active: RuleSetId
+    sets: list[RuleSet]
+    # What each hand is called, in every set and in past rounds: {hand id: {language: name}}.
+    names: dict[str, dict[Language, HandName]] = Field(default_factory=dict)
 
 
 class AiStatus(BaseModel):

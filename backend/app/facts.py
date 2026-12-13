@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from . import models, schemas
 from .context import in_context
-from .routers.rules import get_rules
+from .routers.rules import get_rules, hand_names
 
 _HAND_NAMES = {
     "triplets": "all triplets", "flush": "all one suit", "sevenPairs": "seven pairs",
@@ -35,12 +35,13 @@ def both_names(hand: schemas.HandRule) -> str:
     return " / ".join(dict.fromkeys(hand_name(hand.model_dump(), lang) for lang in ("en", "zh")))
 
 
-def _with_current_names(rounds: list[models.Round], rules: schemas.HouseRules) -> dict[int, list[dict]]:
-    """{round id: its events}, where each hand is named as in the house rules now."""
-    known = {h.id: h.model_dump() for h in rules.hands}
+def _with_current_names(rounds: list[models.Round], names: dict) -> dict[int, list[dict]]:
+    """{round id: its events}, where each hand has the name it goes by now."""
     return {
         r.id: [
-            {**e, "hands": [{**h, "name": hand_name(known.get(h["id"], h))} for h in e["hands"]]} for e in r.events or []
+            {**e, "hands": [
+                {**h, "name": hand_name({**h, "translations": names.get(h["id"])})} for h in e["hands"]
+            ]} for e in r.events or []
         ]
         for r in rounds
     }
@@ -209,7 +210,7 @@ def session_facts(db: Session, session_id: int | None) -> dict:
     # Includes people deleted since: they did play this session.
     names = {p.person_id: p.name for p in players}
     rounds = in_context(_rounds(db), models.Round.session_id, session_id).all()
-    events = _with_current_names(rounds, get_rules(db))
+    events = _with_current_names(rounds, hand_names(db))
     running: Counter = Counter()
     story = []
     for number, r in enumerate(rounds, 1):
@@ -250,7 +251,7 @@ def all_time_facts(db: Session) -> dict:
     players = db.query(models.Player).all()
     person_of = {p.id: p.person_id for p in players}
     rounds = _rounds(db).all()
-    events = _with_current_names(rounds, get_rules(db))
+    events = _with_current_names(rounds, hand_names(db))
     totals = defaultdict(Counter)
     for r in rounds:
         for s in r.scores:
