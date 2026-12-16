@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { playersApi, roundsApi, sessionsApi, type WinGuess } from '../api/client'
+import { playersApi, roundsApi, sessionsApi } from '../api/client'
 import { AdminModal } from './AdminModal'
 import { InlineFeedback } from './InlineFeedback'
 import { getErrorMessage } from '../api/errors'
@@ -14,7 +14,6 @@ import { DiceButton } from './DiceRoller'
 import { Segmented } from './Segmented'
 import { UndoToast } from './UndoToast'
 import { HandPicker } from './HandPicker'
-import { SayWin } from './SayWin'
 import { RoundEvents } from './RoundEvents'
 import { handPoints, playRound, type HandCounts, type RoundEvent, type Source } from '../lib/round'
 import { useHandName, useRules } from '../lib/rules'
@@ -234,16 +233,6 @@ export function ScoreInput() {
     setScore(id, raw.startsWith('-') ? raw.slice(1) : `-${raw}`)
   }
 
-  // A spoken win only fills in the buttons; it still has to be checked and recorded.
-  const fillIn = (guess: WinGuess) => {
-    if (soFar.out.includes(guess.player)) {
-      setError(t('alreadyOut', { name: players?.find((p) => p.id === guess.player)?.name }))
-      return
-    }
-    const payer = typeof guess.source === 'number' && soFar.out.includes(guess.source) ? null : guess.source
-    update({ ...EMPTY, player: guess.player, source: payer, hands: guess.hands })
-  }
-
   // Switching to typing by hand starts from what the round's wins came to.
   const changeMode = (next: typeof mode) => {
     const scores = Object.fromEntries([...soFar.deltas].filter(([, d]) => d !== 0).map(([id, d]) => [id, String(d)]))
@@ -438,7 +427,6 @@ export function ScoreInput() {
                     {t('extraPayment')}
                   </button>
                 )}
-                {canRecord && !entering && !roundOver && <SayWin onUnderstood={fillIn} />}
               </>
             ) : (
               <>

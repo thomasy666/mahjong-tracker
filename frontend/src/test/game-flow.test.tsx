@@ -363,23 +363,10 @@ describe('statistics', () => {
 describe('AI', () => {
   beforeEach(() => { vi.mocked(aiApi.status).mockResolvedValue({ enabled: true }) })
 
-  it('fills in a spoken win, to be checked before recording', async () => {
-    vi.mocked(aiApi.understandWin).mockResolvedValue({ player: 2, source: 4, hands: { flush: 1, flower: 2 } })
-    const user = userEvent.setup()
+  it('keeps the spoken win button hidden for now even when AI is enabled', async () => {
     renderWithProviders(<ScoreInput />)
-    await user.click(await screen.findByRole('button', { name: 'Say it' }))
-    await user.type(screen.getByRole('textbox', { name: 'Say it' }), 'Bob won off Dan, one suit, two flowers{Enter}')
-    expect(await screen.findByRole('button', { name: 'Winner: Bob' })).toBeInTheDocument()
-    expect(screen.getByRole('spinbutton', { name: 'Points' })).toHaveValue(6)
-    expect(screen.queryByText('Bob won')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Record win' }))
-    expect(screen.getByText('Bob won')).toBeInTheDocument()
-
-    // The same winner again is refused, since they are already out.
-    await user.click(screen.getByRole('button', { name: 'Say it' }))
-    await user.type(screen.getByRole('textbox', { name: 'Say it' }), 'Bob again{Enter}')
-    expect(await screen.findByText('Bob already won this round')).toBeInTheDocument()
-    expect(roundsApi.create).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Won: Bob' })).toBeEnabled())
+    expect(screen.queryByRole('button', { name: 'Say it' })).toBeNull()
   })
 
   it('writes answers as they arrive and remembers the conversation', async () => {

@@ -121,11 +121,11 @@ mahjong_tracker/
 - Player lock check endpoint (prevents deleting players with history)
 - Proper error handling and validation
 
-## Planned Features
+## Planned Features & Future Refinements
 
 See `docs/plans/roadmap.md` for the development roadmap:
 
 1. ~~UI Redesign~~ - Done
 2. AI Image Calculator - Photo a winning hand, auto-calculate score
-3. Win Type Statistics - Track patterns
-4. Voice Control - Hands-free Mandarin voice commands
+3. ~~Win Type Statistics~~ - Done
+4. Voice / Spoken Win UX (`SayWin` / "说出来", currently hidden from the UI, and win-entry prompts like "谁胡了？") - Refine in the future
