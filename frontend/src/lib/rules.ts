@@ -2,14 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { rulesApi, type HandRule, type Language } from '../api/client'
 
-/** House rules are shared by every device, so pick up changes made elsewhere. */
+/** House rules are shared by every device; live sync invalidates them when they change. */
 export function useRules() {
-  return useQuery({ queryKey: ['rules'], queryFn: rulesApi.get, refetchInterval: 15_000 })
+  return useQuery({ queryKey: ['rules'], queryFn: rulesApi.get })
 }
 
 /** Every set of rules, and which one is in use. */
 export function useRuleSets() {
-  return useQuery({ queryKey: ['rules', 'sets'], queryFn: rulesApi.sets, refetchInterval: 15_000 })
+  return useQuery({ queryKey: ['rules', 'sets'], queryFn: rulesApi.sets })
 }
 
 /** Hands that come with the app; unless renamed, they are translated by id. */

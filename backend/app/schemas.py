@@ -100,6 +100,10 @@ class RoundEvent(BaseModel):
     hands: list[EventHand] = Field(default_factory=list, max_length=40)
 
 
+class RoundDraftUpdate(BaseModel):
+    events: list[RoundEvent] = Field(default_factory=list, max_length=100)
+
+
 class RoundCreate(BaseModel):
     scores: list[RoundScoreCreate]
     recorder_id: int | None = None

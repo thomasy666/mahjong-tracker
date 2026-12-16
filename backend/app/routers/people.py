@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, Up
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import models, schemas
+from .. import live, models, schemas
 from ..avatars import MAX_AVATAR_BYTES, detect_image_extension, save_avatar
 from ..context import context_players, get_active_session_id
 from ..database import get_db
@@ -53,6 +53,7 @@ def edit_person(person_id: int, update: schemas.PersonUpdate, db: Session = Depe
     changes = update.model_dump(exclude_none=True)
     if changes:
         update_person(db, person, **changes)
+        live.notify("game")
     return _to_schemas(db, [person])[0]
 
 
@@ -66,6 +67,7 @@ async def upload_avatar(person_id: int, file: UploadFile = File(...), db: Sessio
     if ext is None:
         raise HTTPException(400, "Unsupported image type (use PNG, JPEG, GIF or WebP)")
     update_person(db, person, avatar_path=save_avatar(content, ext))
+    live.notify("game")
     return _to_schemas(db, [person])[0]
 
 
@@ -73,6 +75,7 @@ async def upload_avatar(person_id: int, file: UploadFile = File(...), db: Sessio
 def remove_avatar(person_id: int, db: Session = Depends(get_db)):
     person = _get_person(db, person_id)
     update_person(db, person, avatar_path=None)
+    live.notify("game")
     return _to_schemas(db, [person])[0]
 
 
@@ -95,6 +98,7 @@ def delete_person(
             if s.session_id == active and s.removed_at is None:
                 s.removed_at = person.deleted_at
         db.commit()
+        live.notify("game")
         return {"ok": True, "can_restore": True}
 
     db.query(models.Round).filter(models.Round.recorder_id.in_([s.id for s in seats])).update(
@@ -104,6 +108,7 @@ def delete_person(
     for row in (*seats, person):
         db.delete(row)
     db.commit()
+    live.notify("game")
     delete_unused_avatars(db, avatars)
     return {"ok": True, "can_restore": False}
 
@@ -116,4 +121,5 @@ def restore_person(person_id: int, db: Session = Depends(get_db)):
         raise HTTPException(400, "Someone else has this name now")
     person.deleted_at = None
     db.commit()
+    live.notify("game")
     return _to_schemas(db, [person])[0]

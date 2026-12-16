@@ -101,6 +101,8 @@ export const roundsApi = {
   undo: (id: number, undoToken: string) =>
     api.delete(`/rounds/${id}`, { headers: { 'X-Undo-Token': undoToken } }),
   delete: (id: number, adminCode: string) => api.delete(`/rounds/${id}`, adminHeaders(adminCode)),
+  draft: () => api.get<RoundEvent[]>('/rounds/draft').then(r => r.data),
+  saveDraft: (events: RoundEvent[]) => api.put<RoundEvent[]>('/rounds/draft', { events }).then(r => r.data),
 }
 
 export const gameApi = {

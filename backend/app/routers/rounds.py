@@ -1,14 +1,53 @@
+import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, selectinload
 
-from .. import facts, models, schemas
+from .. import facts, live, models, schemas
 from ..context import context_players, get_active_session_id, in_context
 from ..database import get_db
 from ..security import check_admin_code, header_code, issue_undo_token, require_admin, use_undo_token
 
 router = APIRouter(prefix="/api/rounds", tags=["rounds"])
+
+_DRAFT_KEY = "draft_rounds"
+
+
+def _draft_key(session_id: int | None) -> str:
+    return "default" if session_id is None else str(session_id)
+
+
+def _read_drafts(db: Session) -> dict:
+    setting = db.get(models.Setting, _DRAFT_KEY)
+    if not setting:
+        return {}
+    try:
+        drafts = json.loads(setting.value)
+    except (TypeError, ValueError):
+        return {}
+    return drafts if isinstance(drafts, dict) else {}
+
+
+def _write_drafts(db: Session, drafts: dict) -> None:
+    """Store drafts without committing."""
+    setting = db.get(models.Setting, _DRAFT_KEY)
+    if drafts:
+        value = json.dumps(drafts)
+        if setting:
+            setting.value = value
+        else:
+            db.add(models.Setting(key=_DRAFT_KEY, value=value))
+    elif setting:
+        db.delete(setting)
+
+
+def clear_draft(db: Session, session_id: int | None) -> None:
+    """Throw away the draft for a context. Does not commit."""
+    drafts = _read_drafts(db)
+    if drafts.pop(_draft_key(session_id), None) is not None:
+        _write_drafts(db, drafts)
 
 
 def _to_schema(r: models.Round, number: int, seated: list[int]) -> schemas.Round:
@@ -79,6 +118,43 @@ def _get_round(db: Session, session_id: int | None, round_id: int) -> models.Rou
     return round_obj
 
 
+@router.get("/draft", response_model=list[schemas.RoundEvent])
+def get_draft(db: Session = Depends(get_db)):
+    """The shared, unsaved events for the active context, stale entries dropped."""
+    session_id = get_active_session_id(db)
+    active_ids = {p.id for p in context_players(db, session_id)}
+    raw = _read_drafts(db).get(_draft_key(session_id))
+    if not isinstance(raw, list):
+        return []
+    events = []
+    for item in raw:
+        try:
+            event = schemas.RoundEvent.model_validate(item)
+        except ValidationError:
+            continue
+        if event.player in active_ids and (event.source == "all" or event.source in active_ids):
+            events.append(event)
+    return events
+
+
+@router.put("/draft", response_model=list[schemas.RoundEvent])
+def save_draft(data: schemas.RoundDraftUpdate, db: Session = Depends(get_db)):
+    """Share the events being entered, before the round is recorded."""
+    session_id = get_active_session_id(db)
+    active_ids = {p.id for p in context_players(db, session_id)}
+    _validate_events(data.events, active_ids)
+    drafts = _read_drafts(db)
+    key = _draft_key(session_id)
+    if data.events:
+        drafts[key] = [e.model_dump() for e in data.events]
+    else:
+        drafts.pop(key, None)
+    _write_drafts(db, drafts)
+    db.commit()
+    live.notify("draft")
+    return data.events
+
+
 @router.post("", response_model=schemas.RoundCreated)
 def create_round(round_data: schemas.RoundCreate, request: Request, db: Session = Depends(get_db)):
     session_id = get_active_session_id(db)
@@ -98,7 +174,9 @@ def create_round(round_data: schemas.RoundCreate, request: Request, db: Session 
         events=[e.model_dump() for e in round_data.events] if round_data.events else None,
     )
     db.add(db_round)
+    clear_draft(db, session_id)
     db.commit()
+    live.notify("game")
     db.refresh(db_round)
     number = _context_rounds(db, session_id).count()
     return schemas.RoundCreated(
@@ -121,6 +199,7 @@ def update_round(round_id: int, data: schemas.RoundUpdate, db: Session = Depends
     round_obj.scores = [models.RoundScore(player_id=s.player_id, delta=s.delta) for s in data.scores]
     round_obj.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
+    live.notify("game")
     db.refresh(round_obj)
     number = _context_rounds(db, session_id).filter(models.Round.id <= round_id).count()
     return _to_schema(round_obj, number, _seated(db, session_id))
@@ -140,4 +219,5 @@ def delete_round(
         check_admin_code(db, header_code(x_admin_code), request)
     db.delete(round_obj)
     db.commit()
+    live.notify("game")
     return {"ok": True}

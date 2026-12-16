@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from '../i18n'
+import type { RoundEvent } from '../lib/round'
 
 // Mock the API client so tests never hit the network. The module is imported by
 // ScoreInput, so we must mock it before that import resolves.
@@ -14,7 +15,11 @@ vi.mock('../api/client', async () => {
     get: vi.fn(() => Promise.resolve(testRules)), sets: vi.fn(() => Promise.resolve(testLibrary)),
     saveSet: vi.fn(), deleteSet: vi.fn(), use: vi.fn(),
   },
-  roundsApi: { create: vi.fn() },
+  roundsApi: {
+    create: vi.fn(),
+    draft: vi.fn(() => Promise.resolve([])),
+    saveDraft: vi.fn((events: RoundEvent[]) => Promise.resolve(events)),
+  },
   sessionsApi: { active: vi.fn() },
 }})
 

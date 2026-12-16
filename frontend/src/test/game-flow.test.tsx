@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { RoundEvent } from '../lib/round'
+
+let serverDraft: RoundEvent[] = []
 
 vi.mock('../api/client', async () => {
   const { testRules, testLibrary } = await import('./rules')
@@ -13,7 +16,14 @@ vi.mock('../api/client', async () => {
     get: vi.fn(() => Promise.resolve(testRules)), sets: vi.fn(() => Promise.resolve(testLibrary)),
     saveSet: vi.fn(), deleteSet: vi.fn(), use: vi.fn(),
   },
-  roundsApi: { list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  roundsApi: {
+    list: vi.fn(), create: vi.fn(), undo: vi.fn(), update: vi.fn(), delete: vi.fn(),
+    draft: vi.fn(() => Promise.resolve([...serverDraft])),
+    saveDraft: vi.fn((events: RoundEvent[]) => {
+      serverDraft = [...events]
+      return Promise.resolve(serverDraft)
+    }),
+  },
   sessionsApi: { active: vi.fn(), list: vi.fn(), create: vi.fn() },
   ApiMessage: class extends Error {},
 }})
@@ -39,10 +49,19 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   localStorage.setItem('mahjong_recorder_v1', JSON.stringify({ v: 1, recorders: { 'session:1': 1 } }))
+  serverDraft = []
   vi.mocked(playersApi.list).mockResolvedValue(players)
   vi.mocked(sessionsApi.active).mockResolvedValue({ id: 1, name: 'S', created_at: '', is_active: true, round_count: 4, revision: 'a' })
   vi.mocked(sessionsApi.list).mockResolvedValue([])
-  vi.mocked(roundsApi.create).mockResolvedValue(round)
+  vi.mocked(roundsApi.draft).mockImplementation(() => Promise.resolve([...serverDraft]))
+  vi.mocked(roundsApi.saveDraft).mockImplementation((events) => {
+    serverDraft = [...events]
+    return Promise.resolve(serverDraft)
+  })
+  vi.mocked(roundsApi.create).mockImplementation(() => {
+    serverDraft = []
+    return Promise.resolve(round)
+  })
 })
 
 async function enterWin() {
@@ -129,6 +148,15 @@ describe('win entry', () => {
     expect(roundsApi.undo).toHaveBeenCalledWith(7, 'tok')
     expect(await screen.findByText('Bob won')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('shows live shared draft events to non-recorders without remove buttons', async () => {
+    localStorage.setItem('mahjong_recorder_v1', JSON.stringify({ v: 1, recorders: {} }))
+    serverDraft = [{ kind: 'win', player: 2, source: 4, points: 3, hands: [{ id: 'flush', name: '', count: 1 }] }]
+    renderWithProviders(<ScoreInput />)
+    expect(await screen.findByText('Bob won')).toBeInTheDocument()
+    expect(screen.getByText('1st out')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove entry for Bob' })).toBeNull()
   })
 })
 

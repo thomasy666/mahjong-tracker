@@ -4,13 +4,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session, selectinload
 
-from .. import facts, models, schemas
+from .. import facts, live, models, schemas
 from ..context import (
     context_players, delete_context_rounds, delete_players, get_active_session_id, player_aggregates,
 )
 from ..database import get_db
 from ..people import delete_unused_avatars
 from ..security import require_admin
+from .rounds import clear_draft
 
 router = APIRouter(prefix="/api/game", tags=["game"])
 
@@ -125,6 +126,8 @@ def reset_game(db: Session = Depends(get_db)):
     # Removed players only lingered for their history; with it gone, drop them.
     removed = [p for p in context_players(db, session_id, include_removed=True) if p.removed_at is not None]
     avatars = delete_players(db, removed)
+    clear_draft(db, session_id)
     db.commit()
+    live.notify("game")
     delete_unused_avatars(db, avatars)
     return {"ok": True}

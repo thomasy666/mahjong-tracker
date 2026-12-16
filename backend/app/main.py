@@ -1,7 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from . import live
 from .avatars import AVATARS_DIR
 from .database import init_db
 from .routers import players, rounds, game, admin, sessions, rules, people, ai
@@ -35,6 +36,14 @@ app.mount("/static/avatars", StaticFiles(directory=AVATARS_DIR), name="avatars")
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+@app.get("/api/events")
+def events():
+    return StreamingResponse(
+        live.subscribe(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 frontend_dir = os.getenv(
     "MAHJONG_FRONTEND_DIR",

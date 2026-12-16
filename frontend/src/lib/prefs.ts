@@ -5,12 +5,15 @@ interface Prefs {
   entryMode: 'win' | 'manual'
   /** Animations when a win or a round is recorded. */
   reactions: 'on' | 'off'
+  /** Keep the screen awake while the app is open. */
+  keepAwake: 'off' | 'on'
 }
 
 const OPTIONS: { [K in keyof Prefs]: readonly Prefs[K][] } = {
   // The first option is the default.
   entryMode: ['win', 'manual'],
   reactions: ['on', 'off'],
+  keepAwake: ['off', 'on'],
 }
 
 const listeners = new Set<() => void>()

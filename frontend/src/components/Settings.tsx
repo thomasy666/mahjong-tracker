@@ -13,6 +13,7 @@ import { Segmented } from './Segmented'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { HouseRules } from './HouseRules'
 import { usePref } from '../lib/prefs'
+import { wakeLockSupported } from '../hooks/useWakeLock'
 
 const MIN_CODE_LENGTH = 4
 
@@ -23,6 +24,7 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const [theme, setTheme] = useTheme()
   const [reactions, setReactions] = usePref('reactions')
+  const [keepAwake, setKeepAwake] = usePref('keepAwake')
   const [tab, setTab] = useState<Tab>('rules')
   const [showResetModal, setShowResetModal] = useState(false)
   const [showChangeCodeModal, setShowChangeCodeModal] = useState(false)
@@ -124,6 +126,18 @@ export function SettingsContent({ onClose }: { onClose: () => void }) {
               options={[{ value: 'on', label: t('on') }, { value: 'off', label: t('off') }]}
             />
           </div>
+          {wakeLockSupported() && (
+            <div className="flex items-center justify-between gap-3 min-h-14">
+              <span className="text-sm text-stone-900">{t('keepAwake')}</span>
+              <Segmented<'on' | 'off'>
+                label={t('keepAwake')}
+                large
+                value={keepAwake}
+                onChange={setKeepAwake}
+                options={[{ value: 'on', label: t('on') }, { value: 'off', label: t('off') }]}
+              />
+            </div>
+          )}
         </>
       )}
 

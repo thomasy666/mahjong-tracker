@@ -18,6 +18,8 @@ import { SettingsContent } from './components/Settings'
 import { Drawer } from './components/Drawer'
 import { IconButton } from './components/IconButton'
 import { useLiveSync } from './hooks/useLiveSync'
+import { useWakeLock } from './hooks/useWakeLock'
+import { usePref } from './lib/prefs'
 import { useAiEnabled } from './lib/ai'
 import { BarChart3, ChevronDown, History, Settings, Users } from 'lucide-react'
 
@@ -29,6 +31,8 @@ function App() {
   const closeDrawer = useCallback(() => setActiveDrawer(null), [])
   const [showStats, setShowStats] = useState(false)
   const aiEnabled = useAiEnabled()
+  const [keepAwake] = usePref('keepAwake')
+  useWakeLock(keepAwake === 'on')
   useLiveSync()
 
   // Active session badge (also consumed by ScoreInput via the same query key).

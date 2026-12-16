@@ -8,6 +8,7 @@ const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 function apply(pref: ThemePref) {
   const dark = pref === 'dark' || (pref === 'system' && media().matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141312' : '#f5f5f4')
 }
 
 function readPref(): ThemePref {

@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import Base, engine, SessionLocal
+from app.live import reset as reset_live
 from app.main import app
 from app.security import reset_failures
 
@@ -23,6 +24,7 @@ def client():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     reset_failures()
+    reset_live()
 
     with TestClient(app) as c:
         yield c

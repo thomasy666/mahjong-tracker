@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from .. import models, schemas
+from .. import live, models, schemas
 from ..database import get_db
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
@@ -112,6 +112,7 @@ def save_rules(rules: schemas.HouseRules, db: Session = Depends(get_db)):
     _find(library, library.active).rules = rules
     _take_names(library, rules)
     _store(db, library)
+    live.notify("rules")
     return get_rules(db)
 
 
@@ -139,6 +140,7 @@ def save_set(set_id: str, data: schemas.RuleSetUpdate, db: Session = Depends(get
         library.sets.append(new)
     _take_names(library, data.rules)
     _store(db, library)
+    live.notify("rules")
     return _shown(library)
 
 
@@ -150,6 +152,7 @@ def delete_set(set_id: str, db: Session = Depends(get_db)):
         raise HTTPException(409, "This rule set is in use. Use another one first.")
     library.sets.remove(rule_set)
     _store(db, library)
+    live.notify("rules")
     return _shown(library)
 
 
@@ -159,4 +162,5 @@ def use_set(choice: schemas.RuleSetChoice, db: Session = Depends(get_db)):
     _find(library, choice.id)
     library.active = choice.id
     _store(db, library)
+    live.notify("rules")
     return _shown(library)

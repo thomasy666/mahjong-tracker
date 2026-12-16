@@ -17,11 +17,10 @@ import { HandPicker } from './HandPicker'
 import { SayWin } from './SayWin'
 import { RoundEvents } from './RoundEvents'
 import { handPoints, playRound, type HandCounts, type RoundEvent, type Source } from '../lib/round'
-import { readDrafts, writeDrafts, type Drafts } from '../lib/draftRound'
 import { useHandName, useRules } from '../lib/rules'
-import { BIG_HAND } from '../lib/story'
 import { useReactions } from '../lib/motion'
 import { useNewLeader } from '../hooks/useNewLeader'
+import { useBigHand } from '../hooks/useBigHand'
 import { CountUp } from './CountUp'
 import { usePref } from '../lib/prefs'
 import { Lock } from 'lucide-react'
@@ -37,7 +36,6 @@ import {
 /** Players at a mahjong table. */
 const SEATS = 4
 const PAYMENT_PRESETS = [1, 2, 3, 4]
-const BANNER_MS = 2400
 
 /** The win or payment being entered, plus any hand-typed scores. */
 interface Entry {
@@ -64,6 +62,9 @@ export function ScoreInput() {
     queryFn: sessionsApi.active,
   })
 
+  // Which session context we are currently recording in.
+  const contextKey = recorderContextKey(activeSession?.id ?? null)
+
   const { data: players } = useQuery({ queryKey: ['players'], queryFn: playersApi.list })
 
   const [mode, setMode] = usePref('entryMode')
@@ -72,35 +73,26 @@ export function ScoreInput() {
   const animate = useReactions()
   const { data: rounds } = useQuery({ queryKey: ['rounds'], queryFn: roundsApi.list })
   const newLeader = useNewLeader(rounds)
-  // The big hand just recorded; `key` restarts the banner when another follows.
-  const [banner, setBanner] = useState<{ key: number; title: string; detail: string } | null>(null)
-  useEffect(() => {
-    if (!banner) return
-    const timer = setTimeout(() => setBanner(null), BANNER_MS)
-    return () => clearTimeout(timer)
-  }, [banner])
+  const { data: serverDraft } = useQuery({
+    queryKey: ['draft', contextKey],
+    queryFn: roundsApi.draft,
+    enabled: !sessionLoading,
+  })
   const [entry, setEntry] = useState<Entry>(EMPTY)
   const { scores } = entry
-  const [recorded, setRecorded] = useState<{ id: number; number: number; token: string; entry: Entry; events: RoundEvent[]; context: string; mode: typeof mode } | null>(null)
-  const [drafts, setDrafts] = useState<Drafts>(readDrafts)
+  const [recorded, setRecorded] = useState<{ id: number; number: number; token: string; entry: Entry; events: RoundEvent[]; mode: typeof mode } | null>(null)
   const dismissUndo = useCallback(() => setRecorded(null), [])
   // Full versioned recorder map (session context -> player id), parsed once.
   const [recorderMap, setRecorderMap] = useState<RecorderMap>(() => readRecorderMap())
   const [showAdminModal, setShowAdminModal] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Which session context we are currently recording in.
-  const contextKey = recorderContextKey(activeSession?.id ?? null)
+  // A big hand added to the shared draft; `key` restarts the banner when another follows.
+  const bigHand = useBigHand(serverDraft, contextKey)
 
   // Wins and payments of the round being played. Anyone removed meanwhile drops out.
   const seated = (id: number) => players?.some((p) => p.id === id) ?? false
-  const events = (drafts[contextKey] ?? []).filter((e) => seated(e.player) && (e.source === 'all' || seated(e.source)))
-  const saveEvents = (context: string, next: RoundEvent[]) => {
-    const all = { ...drafts, [context]: next }
-    if (next.length === 0) delete all[context]
-    setDrafts(all)
-    writeDrafts(all)
-  }
+  const events = (serverDraft ?? []).filter((e) => seated(e.player) && (e.source === 'all' || seated(e.source)))
 
   // The stored recorder for this context, only trusted once the session is known.
   const storedRecorderId = sessionLoading ? undefined : recorderMap[contextKey]
@@ -142,13 +134,30 @@ export function ScoreInput() {
     setShowAdminModal(false)
   }
 
+  const draftMutation = useMutation({
+    mutationFn: roundsApi.saveDraft,
+    onMutate: async (next) => {
+      await queryClient.cancelQueries({ queryKey: ['draft', contextKey] })
+      const previous = queryClient.getQueryData<RoundEvent[]>(['draft', contextKey])
+      queryClient.setQueryData(['draft', contextKey], next)
+      return { previous }
+    },
+    onError: (err, _, context) => {
+      if (context?.previous !== undefined) queryClient.setQueryData(['draft', contextKey], context.previous)
+      setError(getErrorMessage(err, t('saveError')))
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['draft', contextKey], saved)
+    },
+  })
+
   const mutation = useMutation({
     mutationFn: (data: { player_id: number; delta: number }[]) =>
       roundsApi.create(data, recorderPlayer?.id, mode === 'win' ? events : undefined),
     onSuccess: (round) => {
+      queryClient.setQueryData(['draft', contextKey], [])
       invalidateGameData(queryClient)
-      setRecorded({ id: round.id, number: round.number, token: round.undo_token, entry, events, context: contextKey, mode })
-      saveEvents(contextKey, [])
+      setRecorded({ id: round.id, number: round.number, token: round.undo_token, entry, events, mode })
       setEntry(EMPTY)
       setError(null)
     },
@@ -165,7 +174,7 @@ export function ScoreInput() {
       invalidateGameData(queryClient)
       setMode(r.mode)
       setEntry(r.entry)
-      saveEvents(r.context, r.events)
+      if (r.events.length > 0) draftMutation.mutate(r.events)
       setRecorded(null)
       setError(null)
     },
@@ -247,15 +256,7 @@ export function ScoreInput() {
     if (!canRecord || !players || mutation.isPending) return
     if (entering) {
       if (!pending) return
-      if (animate && pending.kind === 'win' && pending.points >= BIG_HAND) {
-        const name = players.find((p) => p.id === pending.player)?.name ?? ''
-        setBanner((previous) => ({
-          key: (previous?.key ?? 0) + 1,
-          title: pending.hands.map((h) => handName(h)).join(t('listSeparator')) || t('bigHand'),
-          detail: `${name} · ${t('pointCount', { count: pending.points })}`,
-        }))
-      }
-      saveEvents(contextKey, [...events, pending])
+      draftMutation.mutate([...events, pending])
       update(EMPTY)
       return
     }
@@ -291,12 +292,17 @@ export function ScoreInput() {
     <form onSubmit={handleSubmit} className="relative shrink-0 bg-white rounded-xl border border-stone-900/[0.08] overflow-hidden">
       {/* Passes taps through, so the next win can be entered at once. */}
       <div role="status" className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-4">
-        {banner && (
-          <p key={banner.key} className="react-pop rounded-xl bg-felt px-6 py-3 text-center text-[#fff] shadow-lg">
-            <span className="block text-xl font-semibold">{banner.title}</span>
-            <span className="block text-sm tabular-nums">{banner.detail}</span>
-          </p>
-        )}
+        {animate && bigHand && (() => {
+          const name = players?.find((p) => p.id === bigHand.event.player)?.name ?? ''
+          const title = bigHand.event.hands.map((h) => handName(h)).join(t('listSeparator')) || t('bigHand')
+          const detail = `${name} · ${t('pointCount', { count: bigHand.event.points })}`
+          return (
+            <p key={bigHand.key} className="react-pop rounded-xl bg-felt px-6 py-3 text-center text-[#fff] shadow-lg">
+              <span className="block text-xl font-semibold">{title}</span>
+              <span className="block text-sm tabular-nums">{detail}</span>
+            </p>
+          )
+        })()}
         {animate && newLeader !== null && (
           <span className="sr-only">{t('takesLead', { name: players?.find((p) => p.id === newLeader)?.name })}</span>
         )}
@@ -409,7 +415,7 @@ export function ScoreInput() {
         <RoundEvents
           events={events}
           nameOf={(id) => players?.find((p) => p.id === id)?.name ?? ''}
-          onRemove={(i) => saveEvents(contextKey, events.filter((_, j) => j !== i))}
+          onRemove={canRecord ? (i) => draftMutation.mutate(events.filter((_, j) => j !== i)) : undefined}
         />
       )}
 

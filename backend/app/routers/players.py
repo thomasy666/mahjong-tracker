@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from .. import models, schemas
+from .. import live, models, schemas
 from ..context import (
     context_players, get_active_session_id, has_history, player_aggregates, player_total,
 )
@@ -58,6 +58,7 @@ def create_player(player: schemas.PlayerCreate, db: Session = Depends(get_db)):
             db.flush()
     db_player = seat(db, person, session_id)
     db.commit()
+    live.notify("game")
     db.refresh(db_player)
     return _to_schema(db_player, player_total(db, db_player.id, session_id))
 
@@ -81,6 +82,7 @@ def delete_player(
         check_admin_code(db, header_code(x_admin_code), request)
         player.removed_at = datetime.now(timezone.utc)
         db.commit()
+        live.notify("game")
         return {"ok": True, "removed": True}
 
     avatar = player.avatar_path
@@ -89,5 +91,6 @@ def delete_player(
     )
     db.delete(player)
     db.commit()
+    live.notify("game")
     delete_unused_avatars(db, [avatar])
     return {"ok": True, "removed": False}

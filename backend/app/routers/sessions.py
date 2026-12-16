@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
-from .. import models, schemas
+from .. import live, models, schemas
 from ..context import context_players, delete_context_rounds, delete_players
 from ..database import get_db
 from ..people import delete_unused_avatars, seat
 from ..security import check_admin_code, header_code
+from .rounds import clear_draft
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
@@ -82,6 +83,7 @@ def create_session(data: schemas.SessionCreate, db: DBSession = Depends(get_db))
         seat(db, people[person_id], session.id)
     _activate(db, session)
     db.commit()
+    live.notify("game")
     db.refresh(session)
     return _to_schema(session, {})
 
@@ -91,6 +93,7 @@ def load_session(session_id: int, db: DBSession = Depends(get_db)):
     session = _get_session(db, session_id)
     _activate(db, session)
     db.commit()
+    live.notify("game")
     db.refresh(session)
     return _to_schema(session, _round_stats(db, session.id))
 
@@ -100,6 +103,7 @@ def rename_session(session_id: int, data: schemas.SessionUpdate, db: DBSession =
     session = _get_session(db, session_id)
     session.name = data.name
     db.commit()
+    live.notify("game")
     db.refresh(session)
     return _to_schema(session, _round_stats(db, session.id))
 
@@ -117,7 +121,9 @@ def delete_session(
         check_admin_code(db, header_code(x_admin_code), request)
     delete_context_rounds(db, session.id)
     avatars = delete_players(db, context_players(db, session.id, include_removed=True))
+    clear_draft(db, session.id)
     db.delete(session)
     db.commit()
+    live.notify("game")
     delete_unused_avatars(db, avatars)
     return {"ok": True}
